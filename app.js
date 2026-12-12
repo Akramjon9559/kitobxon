@@ -1,0 +1,515 @@
+/* global JSZip */
+import * as db from './db.js';
+import { parseFile } from './books.js';
+import { settings, translate, listModels } from './translate.js';
+
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter(k => k != null));
+  return n;
+};
+const root = document.documentElement;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+let toastTimer;
+function toast(msg, ms = 5000) {
+  $('#toast').textContent = msg;
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, ms);
+}
+
+/* ---------- Kutubxona ---------- */
+
+// Muqovasi yo'q kitob uchun Rishton lagani naqshi: nomidan hisoblanadi, doim bir xil chiqadi
+function plate(seed) {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+  const pick = (a, s) => a[(h >>> s) % a.length];
+  const [bg, a, b] = pick([
+    ['#17458f', '#f2f6f9', '#35aeb0'], ['#f2f6f9', '#17458f', '#35aeb0'],
+    ['#128089', '#f2f6f9', '#f0c063'], ['#102a56', '#35aeb0', '#f2f6f9'], ['#cfe6ea', '#17458f', '#b4561f'],
+  ], 3);
+  const n = pick([8, 10, 12, 16], 7);
+  const ring = (m, r, shape) => Array.from({ length: m }, (_, i) =>
+    `<g transform="rotate(${360 / m * i}) translate(0 ${-r})">${shape}</g>`).join('');
+  const petal = (w, l, f) => `<path d="M0 ${l / 2}C${w} ${l / 6} ${w} ${-l / 4} 0 ${-l / 2}C${-w} ${-l / 4} ${-w} ${l / 6} 0 ${l / 2}Z" fill="${f}"/>`;
+  return 'data:image/svg+xml,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -100 200 200" preserveAspectRatio="xMidYMid slice">
+<rect x="-200" y="-200" width="400" height="400" fill="${bg}"/>
+<circle r="92" fill="none" stroke="${a}" stroke-width="2"/>${ring(n * 2, 82, petal(5, 14, b))}
+<circle r="71" fill="none" stroke="${a}" stroke-width="1.5"/>
+${ring(n, 48, petal(pick([9, 12], 11), 40, a))}${ring(n, 48, petal(4, 20, bg))}${ring(n, 64, `<circle r="2.5" fill="${b}"/>`)}
+<circle r="22" fill="${b}"/>${ring(8, 11, petal(4, 16, bg))}<circle r="4" fill="${a}"/></svg>`);
+}
+
+let urls = [];
+const blobUrl = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+const freeUrls = () => { urls.forEach(u => URL.revokeObjectURL(u)); urls = []; };
+
+function percent(b) {
+  const sum = a => a.reduce((s, n) => s + n, 0);
+  const done = sum(b.sizes.slice(0, b.pos.ch)) + (b.pos.part || 0) * b.sizes[b.pos.ch];
+  return Math.min(100, Math.round(done / (sum(b.sizes) || 1) * 100));
+}
+
+async function showHome() {
+  await leaveReader();
+  document.title = 'Kitobxon';
+  $('#reader').hidden = true;
+  $('#home').hidden = false;
+  const books = (await db.all('books')).sort((a, b) => b.opened - a.opened);
+  freeUrls();
+  $('#shelf').className = books.length ? 'shelf' : '';
+  $('#shelf').replaceChildren(...(books.length ? books.map(card) : [empty()]));
+}
+
+function card(b) {
+  const p = percent(b);
+  const link = el('a', { href: '#/b/' + b.id },
+    el('span', { className: 'cover' }, el('img', { src: b.cover ? blobUrl(b.cover) : plate(b.title), alt: '' })),
+    el('span', { className: 'title', textContent: b.title }),
+    b.author ? el('span', { className: 'author', textContent: b.author }) : null,
+    el('span', { className: 'state', textContent: p ? `${p}% o‘qildi` : 'Hali boshlanmagan' }));
+  const more = el('button', { className: 'more', textContent: '⋯', onclick: () => bookMenu(b) });
+  more.setAttribute('aria-label', `${b.title}: amallar`);
+  return el('div', { className: 'book' }, link, more);
+}
+
+function empty() {
+  return el('div', { className: 'empty' },
+    el('img', { src: plate('Kitobxon!'), alt: '' }),
+    el('div', {},
+      el('h2', { textContent: 'Birinchi kitobingizni qo‘shing' }),
+      el('p', { textContent: 'EPUB, PDF yoki TXT faylni tanlang. Inglizcha matn o‘qiganingiz sari o‘zbekchaga o‘giriladi.' }),
+      el('button', { className: 'main', textContent: 'Fayl tanlash', onclick: () => $('#file').click() })));
+}
+
+async function addFiles(files) {
+  let last, added = 0;
+  for (const f of files) {
+    toast(`“${f.name}” ochilmoqda…`, 0);
+    try {
+      last = await importBackup(f) || await importBook(f);
+      added++;
+    } catch (e) {
+      console.error(e);
+      toast(e.name === 'QuotaExceededError' ? 'Qurilmada joy yetmadi. Keraksiz kitobni o‘chirib, qayta urining.' : e.message || 'Fayl ochilmadi.', 9000);
+    }
+  }
+  if (added) navigator.storage?.persist?.();
+  if (added === files.length) toast('');
+  if (added === 1 && files.length === 1) location.hash = '#/b/' + last;
+  else showHome();
+}
+
+async function importBook(file) {
+  const b = await parseFile(file);
+  const id = newId();
+  await db.saveBook({
+    id, title: b.title, author: b.author, cover: b.cover, opened: Date.now(),
+    pos: { ch: 0, i: 0, part: 0 },
+    titles: b.chapters.map(c => c.title),
+    sizes: b.chapters.map(c => c.blocks.reduce((s, x) => s + (x.t === 'img' ? 0 : x.x.length), 0)),
+  }, b.chapters, b.images);
+  return id;
+}
+
+let menuBook;
+function bookMenu(b) {
+  menuBook = b;
+  $('#bm-title').textContent = b.title;
+  $('#bookmenu').showModal();
+}
+
+$('#bm-delete').onclick = async () => {
+  if (!confirm(`“${menuBook.title}” va uning tarjimalari shu qurilmadan o‘chiriladi. Qaytarib bo‘lmaydi.`)) return;
+  await db.removeBook(menuBook.id);
+  $('#bookmenu').close();
+  showHome();
+};
+
+async function makeBackup(b) {
+  const zip = new JSZip(), images = await db.entries('images', b.id);
+  const { cover, ...card } = b;
+  zip.file('kitobxon.json', JSON.stringify({
+    v: 1, card, chapters: await db.get('content', b.id), tr: await db.entries('tr', b.id),
+    cover: cover?.type, images: images.map(([k, v]) => [k, v.type]),
+  }));
+  if (cover) zip.file('cover', cover);
+  images.forEach(([, v], i) => zip.file('img/' + i, v));
+  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+}
+
+$('#bm-export').onclick = async () => {
+  const b = menuBook;
+  toast('Fayl tayyorlanmoqda…', 0);
+  try {
+    const url = URL.createObjectURL(await makeBackup(b));
+    el('a', { href: url, download: b.title.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80) + '.kitob.zip' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $('#bookmenu').close();
+    toast('Fayl tayyor. Uni ikkinchi qurilmada “Kitob qo‘shish” orqali oching.', 8000);
+  } catch (e) {
+    console.error(e);
+    toast('Fayl tayyorlanmadi. Qurilmada joy borligini tekshiring.', 8000);
+  }
+};
+
+async function importBackup(file) {
+  if (!/\.(zip|kitob)$/i.test(file.name)) return null;
+  const zip = await JSZip.loadAsync(file).catch(() => null);
+  const meta = zip?.file('kitobxon.json');
+  if (!meta) return null;
+  const d = JSON.parse(await meta.async('string'));
+  const blob = async (p, type) => new Blob([await zip.file(p).async('arraybuffer')], { type });
+  const images = [];
+  for (const [i, [k, type]] of d.images.entries()) images.push([k, await blob('img/' + i, type)]);
+  // Shu kitob bu yerda ham bo'lsa, ikkala qurilmadagi tarjimalar qo'shiladi
+  const mine = new Map(await db.entries('tr', d.card.id));
+  const tr = d.tr.map(([k, v]) => [k, { ...mine.get(k), ...v }]);
+  await db.saveBook({ ...d.card, cover: d.cover ? await blob('cover', d.cover) : null, opened: Date.now() }, d.chapters, images, tr);
+  return d.card.id;
+}
+
+/* ---------- O'qish ---------- */
+
+let mode = localStorage.getItem('mode') || 'uz';
+let book, chapters, blocks = [], nodes = [], tr = {}, failed = new Set();
+// wanted - tarjima kutayotgan xatboshilar; job - ketayotgan so'rov yoki kutish; token - bob almashganda eskiradi
+let wanted = new Set(), wholeChapter = false, job = null, token = 0;
+let seen, saveTimer, retryTimer;
+
+const TOP = 64; // yuqori panel balandligi
+const firstVisible = () => {
+  const i = nodes.findIndex(n => n.getBoundingClientRect().bottom > TOP + 8);
+  return i < 0 ? Math.max(0, nodes.length - 1) : i;
+};
+
+// O'zgarishdan keyin ham ko'z tikilgan qator joyida qoladi
+function keepPlace(change) {
+  const n = book && nodes[firstVisible()];
+  const before = n?.getBoundingClientRect().top;
+  change();
+  if (n && scrollY > 0) scrollBy({ top: n.getBoundingClientRect().top - before, behavior: 'instant' });
+}
+
+async function leaveReader() {
+  if (!book) return;
+  clearTimeout(saveTimer);
+  const saved = savePlace();
+  stopJob();
+  seen?.disconnect();
+  book = null;
+  nodes = [];
+  await saved;
+}
+
+function stopJob() {
+  token++;
+  job?.abort();
+  job = null;
+  clearTimeout(retryTimer);
+  wanted.clear();
+}
+
+async function openBook(id) {
+  await leaveReader();
+  const b = await db.get('books', id);
+  if (!b) { location.hash = '#/'; return; }
+  chapters = await db.get('content', id);
+  book = b;
+  book.opened = Date.now();
+  $('#home').hidden = true;
+  $('#reader').hidden = false;
+  document.title = b.title;
+  await openChapter(b.pos.ch, b.pos.i);
+}
+
+const titleOf = i => (mode !== 'en' && book.titlesUz?.[i]) || book.titles[i];
+
+async function openChapter(ch, at = 0) {
+  stopJob();
+  clearTimeout(saveTimer);
+  seen?.disconnect();
+  const mine = token, id = book.id, images = new Map();
+  const saved = await db.get('tr', `${id}/${ch}`);
+  for (const b of chapters[ch].blocks) if (b.t === 'img') images.set(b.x, await db.get('images', `${id}/${b.x}`));
+  if (mine !== token) return;
+
+  freeUrls();
+  tr = saved || {};
+  failed = new Set();
+  wholeChapter = false;
+  blocks = chapters[ch].blocks;
+  book.pos = { ch, i: at, part: 0 };
+  nodes = blocks.map((b, i) => {
+    const n = el('div', { className: 'b ' + b.t });
+    n.dataset.i = i;
+    if (b.t === 'img') {
+      if (images.get(b.x)) n.append(el('img', { src: blobUrl(images.get(b.x)), alt: '' }));
+    } else {
+      n.append(el('p', { className: 'uz', lang: 'uz' }), el('p', { className: 'en', lang: 'en', textContent: b.x }));
+      paint(n, i);
+    }
+    return n;
+  });
+  $('#text').replaceChildren(...nodes);
+  drawTitle();
+  notice();
+
+  const go = (to, label) => el('button', { className: to > ch ? 'main' : '', textContent: label, onclick: () => openChapter(to) });
+  $('#turn').replaceChildren(...[
+    ch > 0 && go(ch - 1, 'Oldingi bob'),
+    ch < chapters.length - 1 ? go(ch + 1, 'Keyingi bob') : el('p', { textContent: 'Kitob tugadi.' }),
+  ].filter(Boolean));
+
+  // Rasmlar balandligi ma'lum bo'lgach saqlangan joyga o'tiladi
+  if (at) await Promise.all([...$$('#text img')].map(m => m.decode().catch(() => {})));
+  if (mine !== token) return;
+  scrollTo({ top: at && nodes[at] ? nodes[at].getBoundingClientRect().top + scrollY - TOP - 12 : 0, behavior: 'instant' });
+  savePlace();
+
+  // Ko'rinib turgan joy va undan keyingi ikki ekran tarjimaga navbatga qo'yiladi
+  seen = new IntersectionObserver(es => {
+    for (const e of es) {
+      const i = +e.target.dataset.i;
+      if (blocks[i].t === 'img' || tr[i] || failed.has(i)) continue;
+      if (e.isIntersecting) wanted.add(i);
+      else if (!wholeChapter) wanted.delete(i);
+    }
+    pump();
+  }, { rootMargin: '0px 0px 200% 0px' });
+  nodes.forEach(n => seen.observe(n));
+}
+
+function paint(n, i) {
+  n.classList.toggle('done', !!tr[i]);
+  n.classList.toggle('failed', failed.has(i));
+  if (tr[i]) n.firstChild.textContent = tr[i];
+}
+
+const drawTitle = () => { $('#where').textContent = titleOf(book.pos.ch); };
+
+function notice(text, label, action) {
+  if (!text && !settings.key && mode !== 'en') {
+    text = 'Matn hozircha inglizcha. Tarjima uchun Gemini kaliti kerak.';
+    label = 'Kalitni kiritish';
+    action = openSettings;
+  }
+  $('#notice').hidden = !text;
+  $('#notice').replaceChildren(...(text ? [el('span', { textContent: text })] : []),
+    ...(label ? [el('button', { textContent: label, onclick: action })] : []));
+}
+
+async function pump() {
+  if (job || !book || !settings.key || mode === 'en') return;
+  const list = [...wanted].filter(i => !tr[i] && !failed.has(i)).sort((a, b) => a - b);
+  if (!list.length && book.titlesUz) return;
+  const mine = token, b = book, ctl = job = new AbortController();
+  try {
+    if (list.length) await translateBatch(list, b, ctl.signal, mine);
+    else await translateTitles(b, ctl.signal, mine);
+    if (mine === token) { job = null; pump(); }
+  } catch (e) {
+    if (mine !== token) return;
+    // job band holda qoladi: kutish yoki tugma bosilguncha yangi so'rov ketmaydi
+    nodes.forEach(n => n.classList.remove('busy'));
+    console.warn(e);
+    const again = () => { job = null; notice(); pump(); };
+    if (e.kind === 'quota') {
+      notice(e.message);
+      retryTimer = setTimeout(again, e.wait + 500);
+    } else if (['key', 'model', 'day'].includes(e.kind)) notice(e.message, 'Sozlamalar', openSettings);
+    else notice(e.message || 'Tarjima to‘xtadi.', 'Qayta urinish', again);
+  }
+}
+
+async function translateBatch(list, b, signal, mine) {
+  const ch = b.pos.ch, here = firstVisible();
+  const start = Math.max(0, list.findIndex(i => i >= here));
+  // Birinchi parcha kichik: ekrandagi matn tez chiqsin
+  const limit = Object.keys(tr).length ? 4000 : 1300;
+  const batch = [];
+  let size = 0;
+  for (const i of list.slice(start)) {
+    if (batch.length && size + blocks[i].x.length > limit) break;
+    batch.push(i);
+    size += blocks[i].x.length;
+  }
+  batch.forEach(i => nodes[i].classList.add('busy'));
+  let before = '';
+  for (let i = batch[0] - 1; i >= 0 && before.length < 500; i--)
+    if (blocks[i].t !== 'img') before = `${tr[i] || blocks[i].x}\n${before}`;
+
+  const out = await translate(batch.map(i => blocks[i].x), b, before.slice(-1200), signal);
+  if (mine !== token) return;
+  keepPlace(() => batch.forEach((i, k) => {
+    if (out[k]) tr[i] = out[k]; else failed.add(i);
+    wanted.delete(i);
+    nodes[i].classList.remove('busy');
+    paint(nodes[i], i);
+  }));
+  await db.put('tr', `${b.id}/${ch}`, tr);
+  if (mine === token) { notice(); drawAhead(); }
+}
+
+// Bo'sh vaqtda mundarija nomlari
+async function translateTitles(b, signal, mine) {
+  const out = [];
+  for (let i = 0; i < b.titles.length; i += 60)
+    out.push(...await translate(b.titles.slice(i, i + 60), b, 'These items are chapter titles from the table of contents.', signal));
+  if (mine !== token) return;
+  b.titlesUz = out.map((t, i) => t || b.titles[i]);
+  await db.put('books', b.id, b);
+  if (mine === token) drawTitle();
+}
+
+function restart() {
+  if (!book) return;
+  const keep = [...wanted];
+  stopJob();
+  keep.forEach(i => wanted.add(i));
+  notice();
+  pump();
+}
+addEventListener('online', () => { if (!$('#notice').hidden) restart(); });
+
+function savePlace() {
+  if (!book || !nodes.length) return;
+  const i = firstVisible();
+  const end = scrollY + innerHeight >= root.scrollHeight - 80;
+  book.pos = { ch: book.pos.ch, i, part: end ? 1 : i / nodes.length };
+  $('#progress').style.width = percent(book) + '%';
+  return db.put('books', book.id, book);
+}
+addEventListener('scroll', () => {
+  if (!book) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(savePlace, 250);
+}, { passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) savePlace(); });
+
+// Xatboshiga bosilsa inglizchasi ochiladi
+$('#text').onclick = e => {
+  const n = e.target.closest('.b');
+  if (!n || mode === 'en' || String(getSelection())) return;
+  const i = +n.dataset.i;
+  if (failed.delete(i)) { paint(n, i); wanted.add(i); pump(); } else if (tr[i]) n.classList.toggle('peek');
+};
+
+/* ---------- Til, ko'rinish, mundarija ---------- */
+
+function setMode(m) {
+  keepPlace(() => {
+    mode = root.dataset.mode = m;
+    localStorage.setItem('mode', m);
+    $$('button[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  });
+  if (book) { drawTitle(); if (!job) notice(); pump(); }
+}
+$$('button[data-mode]').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+
+let size = 19;
+function setSize(n) {
+  size = Math.min(30, Math.max(14, n));
+  keepPlace(() => root.style.setProperty('--size', size + 'px'));
+  localStorage.setItem('size', size);
+  $('#size').textContent = size;
+}
+$$('[data-size]').forEach(b => { b.onclick = () => setSize(size + +b.dataset.size); });
+
+function setTheme(t, save = true) {
+  root.dataset.theme = t;
+  if (save) localStorage.setItem('theme', t);
+  $$('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === t));
+  $('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--bg').trim();
+}
+$$('[data-theme-set]').forEach(b => { b.onclick = () => setTheme(b.dataset.themeSet); });
+
+$('#open-look').onclick = () => $('#look').showModal();
+$('#open-toc').onclick = () => {
+  $('#toc-list').replaceChildren(...book.titles.map((_, i) => {
+    const b = el('button', { textContent: titleOf(i), onclick: () => { $('#toc').close(); openChapter(i); } });
+    if (i === book.pos.ch) b.setAttribute('aria-current', 'true');
+    return el('li', {}, b);
+  }));
+  drawAhead();
+  $('#toc').showModal();
+  $('#toc-list [aria-current]')?.scrollIntoView({ block: 'center' });
+};
+
+function drawAhead() {
+  const text = blocks.map((_, i) => i).filter(i => blocks[i].t !== 'img');
+  const done = text.filter(i => tr[i]).length, all = done === text.length;
+  if (all || !text.some(i => wanted.has(i))) wholeChapter = false;
+  $('#ahead-info').textContent = all ? 'Bu bob to‘liq tarjima qilingan, internetsiz ham o‘qiladi.' : `Bu bobning ${Math.floor(done / text.length * 100)}% tarjima qilingan.`;
+  $('#ahead').hidden = all || !settings.key;
+  $('#ahead').disabled = wholeChapter;
+  $('#ahead').textContent = wholeChapter ? 'Tarjima qilinmoqda…' : 'Bobni to‘liq tarjima qilish';
+}
+$('#ahead').onclick = () => {
+  if (mode === 'en') setMode('uz');
+  wholeChapter = true;
+  blocks.forEach((b, i) => { if (b.t !== 'img' && !tr[i]) { failed.delete(i); wanted.add(i); } });
+  drawAhead();
+  pump();
+};
+
+/* ---------- Sozlamalar ---------- */
+
+function fillModels(list) {
+  $('#model').replaceChildren(...[...new Set([settings.model, ...list])].map(m => el('option', { value: m, textContent: m })));
+  $('#model').value = settings.model;
+}
+
+function openSettings() {
+  $('#key').value = settings.key;
+  $('#key-result').textContent = '';
+  fillModels(JSON.parse(localStorage.getItem('gemini-models') || '[]'));
+  $('#settings').showModal();
+}
+$('#open-settings').onclick = openSettings;
+
+$('#settings-form').onsubmit = async e => {
+  e.preventDefault();
+  const key = $('#key').value.trim(), out = $('#key-result');
+  if (!key) { settings.key = ''; out.textContent = 'Kalit bu qurilmadan o‘chirildi.'; restart(); return; }
+  out.textContent = 'Tekshirilmoqda…';
+  try {
+    const list = await listModels(key);
+    let model = $('#model').value;
+    if (list.length && !list.includes(model)) model = list.find(m => m === 'gemini-flash-latest') || list.find(m => /flash/.test(m)) || list[0];
+    settings.key = key;
+    settings.model = model;
+    localStorage.setItem('gemini-models', JSON.stringify(list));
+    $('#settings').close();
+    toast('Kalit saqlandi.');
+    restart();
+  } catch (err) {
+    out.textContent = err.kind === 'key' ? 'Google bu kalitni qabul qilmadi. To‘liq nusxalanganini tekshiring.' : err.message;
+  }
+};
+
+/* ---------- Umumiy ---------- */
+
+$$('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+$$('dialog').forEach(d => d.addEventListener('click', e => { if (e.target === d) d.close(); }));
+$('#add').onclick = () => $('#file').click();
+$('#file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) addFiles(f); };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); if (!book && e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+
+function route() {
+  $$('dialog[open]').forEach(d => d.close());
+  const id = location.hash.match(/^#\/b\/(\w+)/)?.[1];
+  return id ? openBook(id) : showHome();
+}
+addEventListener('hashchange', route);
+history.scrollRestoration = 'manual';
+setSize(+localStorage.getItem('size') || 19);
+setTheme(root.dataset.theme, false);
+setMode(mode);
+route();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

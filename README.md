@@ -1,0 +1,7 @@
+# Kitobxon
+
+Inglizcha EPUB, PDF va TXT kitoblarni o‘zbekchada o‘qish uchun ilova. Tarjima Gemini orqali, har kim o‘z API kaliti bilan ishlatadi. Kitoblar, tarjimalar va kalit faqat brauzerda saqlanadi.
+
+Kompyuterda ochish: `node server.mjs`, keyin http://localhost:4173
+
+Ichidagi kutubxonalar: PDF.js (Apache 2.0), JSZip (MIT), Literata shrifti (OFL 1.1).

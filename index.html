@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kitobxon</title>
+<meta name="theme-color" content="#f2f6f9">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'tun' : 'kun');</script>
+</head>
+<body>
+<main id="home" hidden>
+  <header class="home-top">
+    <h1>Kitobxon</h1>
+    <button id="open-settings" class="quiet">Sozlamalar</button>
+    <button id="add" class="main">Kitob qo‘shish</button>
+  </header>
+  <div id="shelf"></div>
+  <input id="file" type="file" hidden multiple>
+</main>
+
+<main id="reader" hidden>
+  <header class="bar">
+    <a href="#/" class="icon" aria-label="Kutubxonaga qaytish"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <button id="open-toc" class="where" aria-haspopup="dialog"><span id="where"></span></button>
+    <div class="modes" role="group" aria-label="Til">
+      <button data-mode="uz">O‘zbekcha</button><button data-mode="both">Ikkalasi</button><button data-mode="en">Inglizcha</button>
+    </div>
+    <button id="open-look" class="icon" aria-label="Ko‘rinish"><svg viewBox="0 0 24 24"><path d="M3 18L8 6l5 12M5 14h6M14.5 18l3-7.5 3 7.5M15.5 15.5h4"/></svg></button>
+    <i id="progress"></i>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <article id="text"></article>
+  <nav id="turn"></nav>
+</main>
+
+<dialog id="toc"><div class="sheet">
+  <header><h2>Mundarija</h2><button class="quiet" data-close>Yopish</button></header>
+  <div class="ahead"><p id="ahead-info"></p><button id="ahead">Bobni to‘liq tarjima qilish</button></div>
+  <ol id="toc-list"></ol>
+</div></dialog>
+
+<dialog id="look"><div class="sheet">
+  <header><h2>Ko‘rinish</h2><button class="quiet" data-close>Yopish</button></header>
+  <div class="row"><span>Harf o‘lchami</span><div class="seg"><button data-size="-1" aria-label="Kichikroq">A−</button><output id="size"></output><button data-size="1" aria-label="Kattaroq">A+</button></div></div>
+  <div class="row"><span>Fon</span><div class="seg"><button data-theme-set="kun">Oq</button><button data-theme-set="shom">Iliq</button><button data-theme-set="tun">Tungi</button></div></div>
+</div></dialog>
+
+<dialog id="settings"><form class="sheet" id="settings-form">
+  <header><h2>Sozlamalar</h2><button type="button" class="quiet" data-close>Yopish</button></header>
+  <label for="key">Gemini API kaliti</label>
+  <input id="key" type="password" autocomplete="off" spellcheck="false">
+  <p class="hint">Kalitni <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> sahifasida olasiz. U faqat shu qurilmada saqlanadi va faqat Google’ga yuboriladi.</p>
+  <label for="model">Tarjima modeli</label>
+  <select id="model"></select>
+  <p id="key-result" role="status"></p>
+  <button class="main">Tekshirish va saqlash</button>
+</form></dialog>
+
+<dialog id="bookmenu"><div class="sheet">
+  <header><h2 id="bm-title"></h2><button class="quiet" data-close>Yopish</button></header>
+  <button id="bm-export">Boshqa qurilmaga ko‘chirish</button>
+  <p class="hint">Kitob, tarjimalar va to‘xtagan joyingiz bitta faylga yoziladi. Uni ikkinchi qurilmada “Kitob qo‘shish” orqali oching.</p>
+  <button id="bm-delete" class="danger">Kitobni o‘chirish</button>
+</div></dialog>
+
+<div id="toast" role="status"></div>
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

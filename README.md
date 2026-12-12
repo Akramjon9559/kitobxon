@@ -4,4 +4,4 @@ Inglizcha EPUB, PDF va TXT kitoblarni o‘zbekchada o‘qish uchun ilova. Tarjim
 
 Kompyuterda ochish: `node server.mjs`, keyin http://localhost:4173
 
-Ichidagi kutubxonalar: PDF.js (Apache 2.0), JSZip (MIT), Literata shrifti (OFL 1.1).
+Ichidagi kutubxonalar: PDF.js (Apache 2.0), JSZip (MIT), lamejs (LGPL 3.0), Literata shrifti (OFL 1.1).

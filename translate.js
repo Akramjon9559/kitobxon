@@ -13,7 +13,7 @@ export class TrError extends Error {
   constructor(kind, message, wait = 0) { super(message); this.kind = kind; this.wait = wait; }
 }
 
-async function call(path, key, body, signal) {
+export async function call(path, key, body, signal) {
   let r;
   try {
     r = await fetch(API + path, {
@@ -26,7 +26,8 @@ async function call(path, key, body, signal) {
     if (signal?.aborted) throw e;
     throw new TrError('net', 'Internet yo‘q yoki Google’ga ulanib bo‘lmadi.');
   }
-  const data = await r.json().catch(() => ({}));
+  let data = await r.json().catch(() => ({}));
+  if (Array.isArray(data)) data = data[0] || {};
   if (r.ok) return data;
   const raw = JSON.stringify(data.error || {});
   if (r.status === 401 || r.status === 403 || /API_KEY_INVALID|API key not valid/i.test(raw))

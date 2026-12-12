@@ -78,6 +78,18 @@ h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin-right: au
 @keyframes wait { to { opacity: .45; } }
 #turn { margin: auto; padding: 16px 20px calc(64px + env(safe-area-inset-bottom)); display: flex; gap: 12px; align-items: center; justify-content: center; }
 
+/* Eshitish */
+#player { position: fixed; z-index: 3; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 8px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 18px rgb(8 20 42 / .22); }
+#player button, #player select { height: 46px; min-width: 44px; padding: 0 8px; font-size: 15px; border-color: transparent; background: none; border-radius: 8px; }
+#player select { border: 0; background: var(--raised); }
+#player .main { width: 56px; display: grid; place-items: center; background: var(--cobalt); }
+#player .main svg { width: 24px; fill: none; stroke: var(--on-cobalt); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+#p-status { flex-basis: 100%; text-align: center; font-size: 14px; color: var(--soft); padding: 2px 8px; max-width: 320px; }
+#p-status:empty { display: none; }
+.listening #turn { padding-bottom: 150px; }
+.b { scroll-margin-top: 90px; }
+.b.now { border-radius: 4px; background: color-mix(in srgb, var(--feruza) 17%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--feruza) 17%, transparent); }
+
 /* Oynalar */
 dialog { width: min(460px, calc(100% - 24px)); max-height: 85dvh; padding: 0; border: 0; border-radius: 14px; background: var(--raised); color: var(--ink); }
 dialog::backdrop { background: rgb(8 20 42 / .55); }
@@ -110,6 +122,9 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
   /* Til tugmalari pastda, bosh barmoq yetadigan joyda */
   .modes { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--raised); box-shadow: 0 4px 18px rgb(8 20 42 / .22); }
   .modes button { min-height: 46px; }
+  .listening .modes { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  .listening #turn { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+  .bar { gap: 2px; padding-left: 6px; padding-right: 6px; }
   #turn { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }

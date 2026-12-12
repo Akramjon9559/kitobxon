@@ -1,7 +1,9 @@
 /* global JSZip */
 import * as db from './db.js';
 import { parseFile } from './books.js';
-import { settings, translate, listModels } from './translate.js';
+import { settings, translate, listModels, TrError } from './translate.js';
+import { createPlayer } from './player.js';
+import { removeAudio } from './tts.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -126,6 +128,7 @@ function bookMenu(b) {
 $('#bm-delete').onclick = async () => {
   if (!confirm(`“${menuBook.title}” va uning tarjimalari shu qurilmadan o‘chiriladi. Qaytarib bo‘lmaydi.`)) return;
   await db.removeBook(menuBook.id);
+  await removeAudio(menuBook.id).catch(() => {});
   $('#bookmenu').close();
   showHome();
 };
@@ -180,6 +183,8 @@ let book, chapters, blocks = [], nodes = [], tr = {}, failed = new Set();
 // wanted - tarjima kutayotgan xatboshilar; job - ketayotgan so'rov yoki kutish; token - bob almashganda eskiradi
 let wanted = new Set(), wholeChapter = false, job = null, token = 0;
 let seen, saveTimer, retryTimer;
+// need - eshitish uchun kerak xatboshilar (ekranda bo'lmasa ham); trouble - tarjimani to'xtatgan xato
+let need = new Set(), waiters = [], trouble = null;
 
 const TOP = 64; // yuqori panel balandligi
 const firstVisible = () => {
@@ -197,6 +202,7 @@ function keepPlace(change) {
 
 async function leaveReader() {
   if (!book) return;
+  player.stop();
   clearTimeout(saveTimer);
   const saved = savePlace();
   stopJob();
@@ -212,6 +218,30 @@ function stopJob() {
   job = null;
   clearTimeout(retryTimer);
   wanted.clear();
+  trouble = null;
+}
+
+function settle(error) {
+  const list = waiters;
+  waiters = [];
+  for (const w of list) {
+    if (error) w.rej(error);
+    else if (w.list.every(i => tr[i] || failed.has(i))) w.res();
+    else waiters.push(w);
+  }
+  if (error) need.clear();
+}
+
+// Eshitish uchun: shu xatboshilar tarjima bo'lguncha kutadi
+function translated(list) {
+  const left = list.filter(i => !tr[i] && !failed.has(i));
+  if (!left.length) return Promise.resolve();
+  if (!settings.key) return Promise.reject(new TrError('key', 'Avval Sozlamalarda Gemini kalitini kiriting.'));
+  if (trouble) return Promise.reject(trouble);
+  left.forEach(i => { need.add(i); wanted.add(i); });
+  const p = new Promise((res, rej) => waiters.push({ list: left, res, rej }));
+  pump();
+  return p;
 }
 
 async function openBook(id) {
@@ -229,8 +259,10 @@ async function openBook(id) {
 
 const titleOf = i => (mode !== 'en' && book.titlesUz?.[i]) || book.titles[i];
 
-async function openChapter(ch, at = 0) {
+async function openChapter(ch, at = 0, listening = false) {
+  if (!listening) player.stop();
   stopJob();
+  settle(new DOMException('', 'AbortError'));
   clearTimeout(saveTimer);
   seen?.disconnect();
   const mine = token, id = book.id, images = new Map();
@@ -277,7 +309,7 @@ async function openChapter(ch, at = 0) {
       const i = +e.target.dataset.i;
       if (blocks[i].t === 'img' || tr[i] || failed.has(i)) continue;
       if (e.isIntersecting) wanted.add(i);
-      else if (!wholeChapter) wanted.delete(i);
+      else if (!wholeChapter && !need.has(i)) wanted.delete(i);
     }
     pump();
   }, { rootMargin: '0px 0px 200% 0px' });
@@ -304,8 +336,8 @@ function notice(text, label, action) {
 }
 
 async function pump() {
-  if (job || !book || !settings.key || mode === 'en') return;
-  const list = [...wanted].filter(i => !tr[i] && !failed.has(i)).sort((a, b) => a - b);
+  if (job || !book || !settings.key || (mode === 'en' && !need.size)) return;
+  const list = [...(need.size ? need : wanted)].filter(i => !tr[i] && !failed.has(i)).sort((a, b) => a - b);
   if (!list.length && book.titlesUz) return;
   const mine = token, b = book, ctl = job = new AbortController();
   try {
@@ -317,7 +349,8 @@ async function pump() {
     // job band holda qoladi: kutish yoki tugma bosilguncha yangi so'rov ketmaydi
     nodes.forEach(n => n.classList.remove('busy'));
     console.warn(e);
-    const again = () => { job = null; notice(); pump(); };
+    const again = () => { job = null; trouble = null; notice(); pump(); };
+    if (e.kind !== 'quota') { trouble = e; settle(e); }
     if (e.kind === 'quota') {
       notice(e.message);
       retryTimer = setTimeout(again, e.wait + 500);
@@ -348,9 +381,11 @@ async function translateBatch(list, b, signal, mine) {
   keepPlace(() => batch.forEach((i, k) => {
     if (out[k]) tr[i] = out[k]; else failed.add(i);
     wanted.delete(i);
+    need.delete(i);
     nodes[i].classList.remove('busy');
     paint(nodes[i], i);
   }));
+  settle();
   await db.put('tr', `${b.id}/${ch}`, tr);
   if (mine === token) { notice(); drawAhead(); }
 }
@@ -371,6 +406,7 @@ function restart() {
   const keep = [...wanted];
   stopJob();
   keep.forEach(i => wanted.add(i));
+  need.forEach(i => wanted.add(i));
   notice();
   pump();
 }
@@ -391,11 +427,38 @@ addEventListener('scroll', () => {
 }, { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden) savePlace(); });
 
-// Xatboshiga bosilsa inglizchasi ochiladi
+/* ---------- Eshitish ---------- */
+
+const player = createPlayer({
+  chapter: () => ({ id: book.id, ch: book.pos.ch, title: titleOf(book.pos.ch), book: book.title, blocks, tr }),
+  translated,
+  here: firstVisible,
+  async next() {
+    if (!book || book.pos.ch >= chapters.length - 1) return false;
+    await openChapter(book.pos.ch + 1, 0, true);
+    return !!book;
+  },
+  // O'qilayotgan xatboshi belgilanadi; foydalanuvchi boshqa joyga surgan bo'lsa, sahifa qaytarilmaydi
+  mark(i) {
+    const old = $('.b.now');
+    const seenNow = n => { const r = n.getBoundingClientRect(); return r.bottom > TOP && r.top < innerHeight; };
+    const follow = document.hidden || !old || seenNow(old);
+    old?.classList.remove('now');
+    if (i < 0 || !nodes[i]) return;
+    nodes[i].classList.add('now');
+    const r = nodes[i].getBoundingClientRect();
+    if (follow && (r.top < TOP || r.bottom > innerHeight - 170)) nodes[i].scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (document.hidden) savePlace(); // ekran o'chiq bo'lsa scroll hodisasi kelmaydi
+  },
+});
+$('#listen').onclick = () => (player.open ? player.stop() : player.start());
+
+// Xatboshiga bosilsa inglizchasi ochiladi, eshitish paytida esa o'sha joydan o'qiladi
 $('#text').onclick = e => {
   const n = e.target.closest('.b');
   if (!n || mode === 'en' || String(getSelection())) return;
   const i = +n.dataset.i;
+  if (player.open && blocks[i].t !== 'img') return player.start(i);
   if (failed.delete(i)) { paint(n, i); wanted.add(i); pump(); } else if (tr[i]) n.classList.toggle('peek');
 };
 

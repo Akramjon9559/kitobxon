@@ -30,12 +30,22 @@
     <div class="modes" role="group" aria-label="Til">
       <button data-mode="uz">O‘zbekcha</button><button data-mode="both">Ikkalasi</button><button data-mode="en">Inglizcha</button>
     </div>
+    <button id="listen" class="icon" aria-label="Ovozda eshitish"><svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3M4 14h3v6H5.5a1.5 1.5 0 0 1-1.5-1.5zM20 14h-3v6h1.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg></button>
     <button id="open-look" class="icon" aria-label="Ko‘rinish"><svg viewBox="0 0 24 24"><path d="M3 18L8 6l5 12M5 14h6M14.5 18l3-7.5 3 7.5M15.5 15.5h4"/></svg></button>
     <i id="progress"></i>
   </header>
   <div id="notice" role="status" hidden></div>
   <article id="text"></article>
   <nav id="turn"></nav>
+  <section id="player" aria-label="Ovozda eshitish" hidden>
+    <p id="p-status" role="status"></p>
+    <button id="p-back" aria-label="15 soniya orqaga">−15</button>
+    <button id="p-play" class="main"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button>
+    <button id="p-fwd" aria-label="15 soniya oldinga">+15</button>
+    <button id="p-speed" aria-label="Tezlik"></button>
+    <select id="p-voice" aria-label="Ovoz"><option value="Sulafat">Ayol</option><option value="Charon">Erkak</option></select>
+    <button id="p-close" class="icon" aria-label="Eshitishni yopish"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </section>
 </main>
 
 <dialog id="toc"><div class="sheet">

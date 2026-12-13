@@ -16,6 +16,7 @@ function spent() {
   return s.day === today() ? s.models : [];
 }
 const spend = model => localStorage.setItem('gemini-spent', JSON.stringify({ day: today(), models: [...spent(), model] }));
+const busy = new Map(); // model -> shu vaqtgacha band deb hisoblanadi
 export const forgetSpent = () => localStorage.removeItem('gemini-spent');
 
 // kind: key | quota | day | net | model | blocked | bad | other
@@ -47,7 +48,7 @@ export async function call(path, key, body, signal) {
     throw new TrError('quota', 'Limitga yetildi, biroz kutilmoqda…', (parseFloat(raw.match(/"retryDelay":"([\d.]+)s"/)?.[1]) || 20) * 1000);
   }
   if (r.status === 404) throw new TrError('model', 'Tanlangan model topilmadi. Sozlamalarda boshqasini tanlang.');
-  if (r.status >= 500) throw new TrError('quota', 'Google serveri band, qayta urinilmoqda…', 6000);
+  if (r.status >= 500) throw Object.assign(new TrError('quota', 'Google serveri band, qayta urinilmoqda…', 6000), { busy: true });
   throw new TrError('other', `Gemini xatosi (${r.status}): ${data.error?.message || 'noma’lum'}`);
 }
 
@@ -74,17 +75,26 @@ Style:
 const tidy = s => s.trim().replace(/([oOgG])['’`ʼʻ]/g, '$1‘');
 
 async function once(items, book, context, signal) {
+  let waiting = null;
   for (const model of new Set([settings.model, ...CHAIN])) {
     if (spent().includes(model)) continue;
+    if (busy.get(model) > Date.now()) { waiting ||= new TrError('quota', 'Google serverlari band, birozdan keyin o‘zi davom etadi…', 15000); continue; }
     try {
       return await ask(model, items, book, context, signal);
     } catch (e) {
+      if (e.busy) { // band modelga 3 daqiqa tegilmaydi, hammasi band bo'lsa kutiladi
+        console.warn(model, e.message);
+        busy.set(model, Date.now() + 180000);
+        waiting = new TrError('quota', 'Google serverlari band, birozdan keyin o‘zi davom etadi…', 15000);
+        continue;
+      }
       // Zaxira model bu kalitda ochiq bo'lmasa ham keyingisiga o'tiladi
       if (e.kind !== 'day' && e.kind !== 'model' && !(e.kind === 'other' && model !== settings.model)) throw e;
       console.warn(model, e.message);
       spend(model);
     }
   }
+  if (waiting) { busy.clear(); throw waiting; } // kutishdan keyin hammasi qaytadan sinaladi
   throw new TrError('day', 'Barcha bepul modellarning bugungi limiti tugadi. Yangi limit Toshkent vaqti bilan soat 13:00 larda ochiladi.');
 }
 

@@ -129,3 +129,9 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
   #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { .busy .en { animation: none; opacity: .6; } }
+
+@media (max-width: 420px) {
+  #player { padding: 6px; gap: 2px; }
+  #player button, #player select { padding: 0 3px; }
+  #player select { width: 80px; text-overflow: ellipsis; }
+}

@@ -4,6 +4,7 @@ import { call, settings, TrError } from './translate.js';
 // Birinchisining kunlik limiti tugasa, ikkinchisiga o'tiladi
 const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
 const RATE = 24000, PART = 2600;
+const LIMIT = () => new TrError('voice', 'Gemini ovoz limiti bugunga tugadi. Ilovani Microsoft Edge’da ochsangiz, limitsiz Madina va Sardor ovozlari chiqadi.');
 const spent = new Map(); // model -> limiti tugagan vaqt
 
 /* ---------- Saqlash: alohida baza, kitoblar bazasiga tegmaydi ---------- */
@@ -29,10 +30,10 @@ export const removeAudio = id => store('readwrite', s => s.delete(IDBKeyRange.bo
 /* ---------- Ovoz yaratish ---------- */
 
 // Uzun matn gap chegarasida bo'linadi
-function split(text) {
+export function split(text, max = PART) {
   const out = [''];
   for (const s of text.match(/[^.!?…\n]+[.!?…"”»’)\]]*\s*|\s+|[.!?…]+/g) || [text]) {
-    if (out.at(-1) && out.at(-1).length + s.length > PART) out.push('');
+    if (out.at(-1) && out.at(-1).length + s.length > max) out.push('');
     out[out.length - 1] += s;
   }
   return out.map(s => s.trim()).filter(Boolean);
@@ -55,7 +56,7 @@ function pcm(base64) {
 
 async function request(text, voice, signal) {
   const free = MODELS.filter(m => !(Date.now() - spent.get(m) < 30 * 60000));
-  if (!free.length) throw new TrError('day', 'Bugungi ovoz limiti tugadi. Tayyor bo‘lgan joylarni eshitsa bo‘ladi, qolgani ertaga.');
+  if (!free.length) throw LIMIT();
   let last;
   for (const model of free) {
     try {
@@ -78,7 +79,7 @@ async function request(text, voice, signal) {
     }
   }
   throw last.kind === 'day'
-    ? new TrError('day', 'Bugungi ovoz limiti tugadi. Tayyor bo‘lgan joylarni eshitsa bo‘ladi, qolgani ertaga.')
+    ? LIMIT()
     : new TrError('other', 'Bu kalit uchun ovoz modeli ochiq emas.');
 }
 

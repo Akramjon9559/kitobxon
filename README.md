@@ -1,6 +1,6 @@
 # Kitobxon
 
-Inglizcha EPUB, PDF va TXT kitoblarni o‘zbekchada o‘qish uchun ilova. Tarjima Gemini orqali, har kim o‘z API kaliti bilan ishlatadi. Kitoblar, tarjimalar va kalit faqat brauzerda saqlanadi.
+Inglizcha EPUB, PDF va TXT kitoblarni o‘zbekchada o‘qish uchun ilova. Tarjima Gemini orqali, har kim o‘z API kaliti bilan ishlatadi. Ovoz: Edge’ning o‘zbekcha ovozlari, Azure Speech yoki Gemini. Kitoblar, tarjimalar va kalit faqat brauzerda saqlanadi.
 
 Kompyuterda ochish: `node server.mjs`, keyin http://localhost:4173
 

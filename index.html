@@ -69,6 +69,16 @@
   <select id="model"></select>
   <p id="key-result" role="status"></p>
   <button class="main">Tekshirish va saqlash</button>
+</form>
+<form class="sheet" id="azure-form">
+  <h2>Madina va Sardor ovozi</h2>
+  <p class="hint">iPhone’da tabiiy o‘zbekcha ovoz uchun <a href="https://portal.azure.com" target="_blank" rel="noopener">Azure</a>’dagi Speech resursining kaliti kerak. Kalit faqat shu qurilmada saqlanadi va faqat Microsoft’ga yuboriladi.</p>
+  <label for="azure-key">Azure kaliti (KEY 1)</label>
+  <input id="azure-key" type="password" autocomplete="off" spellcheck="false">
+  <label for="azure-region">Hudud (Location/Region)</label>
+  <input id="azure-region" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="germanywestcentral">
+  <p id="azure-result" role="status"></p>
+  <button>Ovozni ulash</button>
 </form></dialog>
 
 <dialog id="bookmenu"><div class="sheet">

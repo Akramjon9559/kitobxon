@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { parseFile } from './books.js';
 import { settings, translate, listModels, forgetSpent, TrError } from './translate.js';
 import { createPlayer } from './player.js';
-import { removeAudio } from './tts.js';
+import { removeAudio, azure, checkAzure } from './tts.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -533,6 +533,9 @@ function fillModels(list) {
 function openSettings() {
   $('#key').value = settings.key;
   $('#key-result').textContent = '';
+  $('#azure-key').value = azure.key;
+  $('#azure-region').value = azure.region;
+  $('#azure-result').textContent = '';
   fillModels(JSON.parse(localStorage.getItem('gemini-models') || '[]'));
   $('#settings').showModal();
 }
@@ -556,6 +559,23 @@ $('#settings-form').onsubmit = async e => {
     restart();
   } catch (err) {
     out.textContent = err.kind === 'key' ? 'Google bu kalitni qabul qilmadi. To‘liq nusxalanganini tekshiring.' : err.message;
+  }
+};
+
+$('#azure-form').onsubmit = async e => {
+  e.preventDefault();
+  const key = $('#azure-key').value.trim(), out = $('#azure-result');
+  const region = $('#azure-region').value.toLowerCase().replace(/[\s()]/g, '');
+  if (!key) { azure.clear(); player.refresh(); out.textContent = 'Azure kaliti bu qurilmadan o‘chirildi.'; return; }
+  out.textContent = 'Tekshirilmoqda…';
+  try {
+    await checkAzure(key, region);
+    azure.save(key, region);
+    player.refresh();
+    $('#settings').close();
+    toast('Madina va Sardor ovozlari ulandi.');
+  } catch (err) {
+    out.textContent = err.kind === 'key' ? 'Microsoft bu kalitni qabul qilmadi. Kalit va hududni tekshiring.' : err.message;
   }
 };
 

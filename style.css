@@ -102,7 +102,8 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
 .sheet label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .sheet input, .sheet select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--soft); border-radius: 8px; background: var(--bg); }
 .hint { font-size: 14px; color: var(--soft); margin: 8px 0 16px; }
-#key-result { min-height: 24px; margin: 12px 0; font-size: 15px; }
+#azure-form { border-top: 1px solid var(--line); }
+#key-result, #azure-result { min-height: 24px; margin: 12px 0; font-size: 15px; }
 .ahead { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .ahead p { font-size: 15px; color: var(--soft); margin-bottom: 8px; }
 #toc-list { list-style: none; }
@@ -133,5 +134,5 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
 @media (max-width: 420px) {
   #player { padding: 6px; gap: 2px; }
   #player button, #player select { padding: 0 3px; }
-  #player select { width: 80px; text-overflow: ellipsis; }
+  #player select { width: min(104px, calc(100vw - 280px)); text-overflow: ellipsis; }
 }

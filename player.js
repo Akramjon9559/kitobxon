@@ -1,7 +1,7 @@
 // Bobni o'zbekcha ovozda ketma-ket o'qiydi. Matn 1-3 daqiqalik bo'laklarga bo'linadi,
 // bittasi eshitilayotganda keyingi ikkitasi tayyorlanadi.
 // Brauzerning o'zida o'zbekcha ovoz bo'lsa (Edge: Madina, Sardor), matn limitsiz, to'g'ridan-to'g'ri o'qiladi.
-import { speak, split, getAudio, putAudio } from './tts.js';
+import { speak, split, azure, getAudio, putAudio } from './tts.js';
 
 const $ = s => document.querySelector(s);
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
@@ -31,24 +31,27 @@ export function createPlayer(host) {
 
   // Brauzer ovozlari: spot - o'qilayotgan joy (xatboshi, uning parchasi, parchadagi harf)
   const synth = window.speechSynthesis;
-  let voices = [], spot = null, utter = null, watch;
+  const AZURE = { 'uz-UZ-MadinaNeural': 'Madina', 'uz-UZ-SardorNeural': 'Sardor' };
+  let voices = [], drawn = '', spot = null, utter = null, watch;
   const live = () => voices.find(v => v.voiceURI === voice);
   const hush = () => { clearTimeout(watch); utter = null; if (synth && (synth.speaking || synth.pending)) synth.cancel(); };
   function findVoices() {
-    const list = (synth?.getVoices() || []).filter(v => /^uz\b/i.test(v.lang));
-    if (list.length === voices.length) return;
+    const list = (synth?.getVoices() || []).filter(v => /^uz/i.test(v.lang));
+    const names = list.map(v => v.name).join(), cloud = azure.key && !/Madina/.test(names) ? Object.keys(AZURE) : []; // Edge'da bular bepul
+    if (drawn === names + cloud) return;
+    drawn = names + cloud;
     voices = list;
     $('#p-voice').querySelectorAll('[data-live]').forEach(o => o.remove());
     $('#p-voice').prepend(...voices.map(v => {
       const o = new Option(v.name.match(/Madina|Sardor/)?.[0] || v.name, v.voiceURI);
       o.dataset.live = '';
       return o;
-    }));
+    }), ...cloud.map(id => { const o = new Option(AZURE[id], id); o.dataset.live = ''; return o; }));
     if (!open) choose();
   }
   function choose() {
     const saved = localStorage.getItem('voice');
-    voice = [...$('#p-voice').options].some(o => o.value === saved) ? saved : voices[0]?.voiceURI || 'Sulafat';
+    voice = [...$('#p-voice').options].some(o => o.value === saved) ? saved : $('#p-voice').options[0].value;
     draw();
   }
 
@@ -134,11 +137,12 @@ export function createPlayer(host) {
   function broke(e) {
     if (e.name === 'AbortError') return;
     console.warn(e);
-    if (e.kind === 'voice' && voices.length) { // Gemini limiti tugadi: shu joydan limitsiz ovoz davom etadi
+    if (e.kind === 'voice' && $('#p-voice').options.length > 2) { // Gemini limiti tugadi: shu joydan limitsiz ovoz davom etadi
       const at = marked >= 0 ? marked : groups[g]?.[0] ?? host.here();
-      voice = (voices.find(v => /Sardor/.test(v.name) === (voice === 'Charon')) || voices[0]).voiceURI;
+      const other = [...$('#p-voice').options].filter(o => 'live' in o.dataset);
+      voice = (other.find(o => (o.text === 'Sardor') === (voice === 'Charon')) || other[0]).value;
       begin();
-      return say(at);
+      return playFrom(at);
     }
     playing = false;
     status(e.name === 'NotAllowedError' ? 'Davom etish uchun eshitish tugmasini bosing.' : e.message || 'Ovoz chiqmadi.');
@@ -171,7 +175,7 @@ export function createPlayer(host) {
       await new Promise((res, rej) => {
         const u = utter = new SpeechSynthesisUtterance(text);
         u.voice = live();
-        u.lang = 'uz-UZ';
+        u.lang = u.voice?.lang.replace('_', '-') || 'uz-UZ';
         u.rate = speed;
         const fail = () => rej(new Error(navigator.onLine ? 'Ovoz chiqmadi. Eshitish tugmasini qayta bosing.' : 'Bu ovoz uchun internet kerak.'));
         watch = setTimeout(fail, 15000);
@@ -321,5 +325,12 @@ export function createPlayer(host) {
   choose();
   synth?.addEventListener?.('voiceschanged', findVoices);
   addEventListener('pagehide', hush);
-  return { start, stop, get open() { return open; } };
+  // Azure kaliti o'zgarganda ro'yxat yangilanadi va Madina tanlanadi
+  function refresh() {
+    stop();
+    localStorage.removeItem('voice');
+    findVoices();
+    choose();
+  }
+  return { start, stop, refresh, get open() { return open; } };
 }

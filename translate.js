@@ -8,6 +8,16 @@ export const settings = {
   set model(v) { localStorage.setItem('gemini-model', v); },
 };
 
+// Bepul kunlik limit har bir modelda alohida. Tanlangani tugasa, navbatdagisiga o'tiladi: sifatlisidan limiti kattasiga
+const CHAIN = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemma-4-31b-it', 'gemma-4-26b-a4b-it'];
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); // limit shu vaqt bo'yicha yangilanadi
+function spent() {
+  const s = JSON.parse(localStorage.getItem('gemini-spent') || '{}');
+  return s.day === today() ? s.models : [];
+}
+const spend = model => localStorage.setItem('gemini-spent', JSON.stringify({ day: today(), models: [...spent(), model] }));
+export const forgetSpent = () => localStorage.removeItem('gemini-spent');
+
 // kind: key | quota | day | net | model | blocked | bad | other
 export class TrError extends Error {
   constructor(kind, message, wait = 0) { super(message); this.kind = kind; this.wait = wait; }
@@ -33,7 +43,7 @@ export async function call(path, key, body, signal) {
   if (r.status === 401 || r.status === 403 || /API_KEY_INVALID|API key not valid/i.test(raw))
     throw new TrError('key', 'Gemini kaliti qabul qilinmadi. Sozlamalarda kalitni tekshiring.');
   if (r.status === 429) {
-    if (/PerDay/i.test(raw)) throw new TrError('day', 'Bugungi tarjima limiti tugadi. Ertaga davom etadi yoki sozlamalarda boshqa modelni tanlang.');
+    if (/PerDay|limit: 0\b/i.test(raw)) throw new TrError('day', 'Bugungi tarjima limiti tugadi. Ertaga davom etadi yoki sozlamalarda boshqa modelni tanlang.');
     throw new TrError('quota', 'Limitga yetildi, biroz kutilmoqda…', (parseFloat(raw.match(/"retryDelay":"([\d.]+)s"/)?.[1]) || 20) * 1000);
   }
   if (r.status === 404) throw new TrError('model', 'Tanlangan model topilmadi. Sozlamalarda boshqasini tanlang.');
@@ -64,16 +74,31 @@ Style:
 const tidy = s => s.trim().replace(/([oOgG])['’`ʼʻ]/g, '$1‘');
 
 async function once(items, book, context, signal) {
-  const d = await call(`models/${encodeURIComponent(settings.model)}:generateContent`, settings.key, {
+  for (const model of new Set([settings.model, ...CHAIN])) {
+    if (spent().includes(model)) continue;
+    try {
+      return await ask(model, items, book, context, signal);
+    } catch (e) {
+      // Zaxira model bu kalitda ochiq bo'lmasa ham keyingisiga o'tiladi
+      if (e.kind !== 'day' && e.kind !== 'model' && !(e.kind === 'other' && model !== settings.model)) throw e;
+      console.warn(model, e.message);
+      spend(model);
+    }
+  }
+  throw new TrError('day', 'Barcha bepul modellarning bugungi limiti tugadi. Yangi limit Toshkent vaqti bilan soat 13:00 larda ochiladi.');
+}
+
+async function ask(model, items, book, context, signal) {
+  const d = await call(`models/${encodeURIComponent(model)}:generateContent`, settings.key, {
     systemInstruction: { parts: [{ text: system(book) }] },
     contents: [{ role: 'user', parts: [{ text: JSON.stringify({ context, items }) }] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } },
+    ...(!model.startsWith('gemma') && { generationConfig: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } } }),
   }, signal);
   const c = d.candidates?.[0];
   if (d.promptFeedback?.blockReason || /SAFETY|RECITATION|PROHIBITED|BLOCKLIST|SPII/.test(c?.finishReason || ''))
     throw new TrError('blocked', 'Gemini bu parchani tarjima qilishdan bosh tortdi.');
   let out;
-  try { out = JSON.parse((c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('')); } catch { /* pastda tekshiriladi */ }
+  try { out = JSON.parse((c?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/^\s*```(?:json)?|```\s*$/g, '')); } catch { /* pastda tekshiriladi */ }
   if (!Array.isArray(out) || out.length !== items.length || out.some(s => typeof s !== 'string' || !s.trim()))
     throw new TrError('bad', 'Tarjima to‘liq kelmadi.');
   return out.map(tidy);

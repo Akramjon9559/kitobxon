@@ -1,7 +1,7 @@
 /* global JSZip */
 import * as db from './db.js';
 import { parseFile } from './books.js';
-import { settings, translate, listModels, TrError } from './translate.js';
+import { settings, translate, listModels, forgetSpent, TrError } from './translate.js';
 import { createPlayer } from './player.js';
 import { removeAudio } from './tts.js';
 
@@ -362,11 +362,14 @@ async function pump() {
 async function translateBatch(list, b, signal, mine) {
   const ch = b.pos.ch, here = firstVisible();
   const start = Math.max(0, list.findIndex(i => i >= here));
-  // Birinchi parcha kichik: ekrandagi matn tez chiqsin
-  const limit = Object.keys(tr).length ? 4000 : 1300;
+  // Kunlik limit so'rovlar soniga qarab: parcha keyingi xatboshilar bilan to'ldiriladi.
+  // Ekranda turgan matn kutilayotgan bo'lsa, tez chiqishi uchun kichikroq olinadi
+  const first = list[start], urgent = need.has(first) || nodes[first].getBoundingClientRect().top < innerHeight;
+  const limit = urgent ? 3000 : 9000;
   const batch = [];
   let size = 0;
-  for (const i of list.slice(start)) {
+  for (let i = first; i < blocks.length; i++) {
+    if (blocks[i].t === 'img' || tr[i] || failed.has(i)) continue;
     if (batch.length && size + blocks[i].x.length > limit) break;
     batch.push(i);
     size += blocks[i].x.length;
@@ -545,6 +548,7 @@ $('#settings-form').onsubmit = async e => {
     let model = $('#model').value;
     if (list.length && !list.includes(model)) model = list.find(m => m === 'gemini-flash-latest') || list.find(m => /flash/.test(m)) || list[0];
     settings.key = key;
+    forgetSpent();
     settings.model = model;
     localStorage.setItem('gemini-models', JSON.stringify(list));
     $('#settings').close();

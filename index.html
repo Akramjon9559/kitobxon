@@ -26,7 +26,7 @@
 <main id="reader" hidden>
   <header class="bar">
     <a href="#/" class="icon" aria-label="Kutubxonaga qaytish"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
-    <button id="open-toc" class="where" aria-haspopup="dialog"><span id="where"></span></button>
+    <button id="open-toc" class="where" aria-haspopup="dialog"><span id="where"></span><span id="page"></span></button>
     <div class="modes" role="group" aria-label="Til">
       <button data-mode="uz">O‘zbekcha</button><button data-mode="both">Ikkalasi</button><button data-mode="en">Inglizcha</button>
     </div>
@@ -52,6 +52,7 @@
 <dialog id="toc"><div class="sheet">
   <header><h2>Mundarija</h2><button class="quiet" data-close>Yopish</button></header>
   <div class="ahead"><p id="ahead-info"></p><button id="ahead">Bobni to‘liq tarjima qilish</button></div>
+  <form id="goto" class="row" novalidate><label for="goto-n">Betga o‘tish</label><input id="goto-n" type="number" inputmode="numeric" min="1"><button>O‘tish</button></form>
   <ol id="toc-list"></ol>
 </div></dialog>
 

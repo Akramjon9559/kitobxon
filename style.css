@@ -52,6 +52,7 @@ h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin-right: au
 .icon svg { width: 24px; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .where { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 0 4px; }
 .where span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+#page { font-size: 13px; line-height: 1.25; font-weight: 400; color: var(--soft); }
 .modes, .seg { display: flex; flex: none; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .modes button, .seg button { border: 0; border-radius: 0; background: none; padding: 0 12px; font-size: 14px; }
 .modes button:focus-visible, .seg button:focus-visible { outline-offset: -3px; }
@@ -76,7 +77,9 @@ h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin-right: au
 [data-mode=en] .b .en { display: block; color: inherit; font-size: 1em; margin: 0; padding: 0; border: 0; animation: none; }
 [data-mode=en] .failed .en::after { content: none; }
 @keyframes wait { to { opacity: .45; } }
-#turn { margin: auto; padding: 16px 20px calc(64px + env(safe-area-inset-bottom)); display: flex; gap: 12px; align-items: center; justify-content: center; }
+#turn { flex-wrap: wrap; margin: auto; padding: 16px 20px calc(64px + env(safe-area-inset-bottom)); display: flex; gap: 12px; align-items: center; justify-content: center; }
+
+#turn .back { flex: 1 0 100%; max-width: 360px; }
 
 /* Eshitish */
 #player { position: fixed; z-index: 3; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 8px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 18px rgb(8 20 42 / .22); }
@@ -111,7 +114,12 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
 .ahead { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .ahead p { font-size: 15px; color: var(--soft); margin-bottom: 8px; }
 #toc-list { list-style: none; }
-#toc-list button { width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; }
+#goto { margin: 0; padding: 0 0 12px; justify-content: flex-start; }
+#goto label { margin: 0 auto 0 0; }
+#goto input { width: 90px; }
+#toc-list .num { color: var(--soft); font-variant-numeric: tabular-nums; }
+#toc-list [aria-current] .num { color: inherit; }
+#toc-list button { display: flex; justify-content: space-between; gap: 16px; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; }
 #toc-list button:hover { background: var(--bg); }
 #toc-list button[aria-current] { background: var(--cobalt); color: var(--on-cobalt); font-weight: 600; }
 #toast { position: fixed; z-index: 9; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 8px; background: #102a56; color: #fff; }

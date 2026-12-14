@@ -183,15 +183,79 @@ let mode = localStorage.getItem('mode') || 'uz';
 let book, chapters, blocks = [], nodes = [], tr = {}, failed = new Set();
 // wanted - tarjima kutayotgan xatboshilar; job - ketayotgan so'rov yoki kutish; token - bob almashganda eskiradi
 let wanted = new Set(), wholeChapter = false, job = null, token = 0;
-let seen, saveTimer, retryTimer;
+let saveTimer, retryTimer;
 // need - eshitish uchun kerak xatboshilar (ekranda bo'lmasa ham); trouble - tarjimani to'xtatgan xato
 let need = new Set(), waiters = [], trouble = null;
 
 const TOP = 64; // yuqori panel balandligi
 const firstVisible = () => {
-  const i = nodes.findIndex(n => n.getBoundingClientRect().bottom > TOP + 8);
-  return i < 0 ? Math.max(0, nodes.length - 1) : i;
+  const i = nodes.findIndex(n => !n.hidden && n.getBoundingClientRect().bottom > TOP + 8);
+  return i < 0 ? Math.max(0, (pages[page]?.to || 1) - 1) : i;
 };
+
+/* ---------- Betlar ---------- */
+
+// Bet inglizcha matn uzunligidan hisoblanadi: harf o'lchami yoki tarjima o'zgarsa ham raqami o'zgarmaydi
+const PAGE = 1200;
+function paginate(list) {
+  const out = [];
+  let size = 0;
+  list.forEach((b, i) => {
+    const n = b.t === 'img' ? 500 : b.x.length;
+    const full = size >= PAGE || (size > PAGE * .4 && size + n > PAGE * 1.25) || (b.t === 'h' && size > PAGE * .6);
+    if (!out.length || full) { out.push({ from: i, to: i }); size = 0; }
+    out.at(-1).to = i + 1;
+    size += n;
+  });
+  return out.length ? out : [{ from: 0, to: 0 }];
+}
+// counts - har bir bobdagi betlar soni; heard - eshitilayotgan xatboshi
+let pages = [], page = 0, counts = [], heard = -1;
+const before = ch => counts.slice(0, ch).reduce((s, n) => s + n, 0);
+const pageOf = i => Math.max(0, pages.findIndex(p => i < p.to));
+
+function showPage(p, at = pages[p].from) {
+  page = p;
+  const { from, to } = pages[p];
+  nodes.forEach((n, i) => { n.hidden = i < from || i >= to; });
+  drawPage();
+  scrollTo({ top: at > from ? nodes[at].getBoundingClientRect().top + scrollY - TOP - 12 : 0, behavior: 'instant' });
+  savePlace();
+  // Shu bet va keyingi ikkitasi tarjimaga navbatga qo'yiladi
+  const end = pages[Math.min(p + 2, pages.length - 1)].to;
+  for (const i of [...wanted]) if (!wholeChapter && !need.has(i) && (i < from || i >= end)) wanted.delete(i);
+  for (let i = from; i < end; i++) if (blocks[i].t !== 'img' && !tr[i] && !failed.has(i)) wanted.add(i);
+  pump();
+}
+
+function drawPage() {
+  const ch = book.pos.ch, n = before(ch) + page + 1, all = before(counts.length);
+  const far = heard >= 0 && pageOf(heard) !== page;
+  $('#page').textContent = `${n}-bet, jami ${all}` + (far ? `. Eshitilmoqda: ${before(ch) + pageOf(heard) + 1}-bet` : '');
+  const now = [book.id, n, all, far].join();
+  if ($('#turn').dataset.now === now) return; // bosilayotgan tugma almashib ketmasin
+  $('#turn').dataset.now = now;
+  const go = (step, label, main) => el('button', { className: main ? 'main' : '', textContent: label, onclick: () => turn(step) });
+  $('#turn').replaceChildren(...[
+    far && el('button', { className: 'back', textContent: 'Eshitilayotgan betga qaytish', onclick: () => showPage(pageOf(heard), heard) }),
+    n > 1 && go(-1, 'Oldingi bet'),
+    n < all ? go(1, 'Keyingi bet', true) : el('p', { textContent: 'Kitob tugadi.' }),
+  ].filter(Boolean));
+}
+
+function turn(step) {
+  const p = page + step, ch = book.pos.ch;
+  if (pages[p]) showPage(p);
+  else if (chapters[ch + step]) openChapter(ch + step, step < 0 ? paginate(chapters[ch - 1].blocks).at(-1).from : 0);
+}
+
+function goTo(n) { // kitob bo'yicha bet raqami
+  let ch = 0;
+  n = Math.min(before(counts.length), Math.max(1, n)) - 1;
+  while (n >= counts[ch]) n -= counts[ch++];
+  if (ch === book.pos.ch) showPage(n);
+  else openChapter(ch, paginate(chapters[ch].blocks)[n].from);
+}
 
 // O'zgarishdan keyin ham ko'z tikilgan qator joyida qoladi
 function keepPlace(change) {
@@ -207,7 +271,6 @@ async function leaveReader() {
   clearTimeout(saveTimer);
   const saved = savePlace();
   stopJob();
-  seen?.disconnect();
   book = null;
   nodes = [];
   await saved;
@@ -250,6 +313,7 @@ async function openBook(id) {
   const b = await db.get('books', id);
   if (!b) { location.hash = '#/'; return; }
   chapters = await db.get('content', id);
+  counts = chapters.map(c => paginate(c.blocks).length);
   book = b;
   book.opened = Date.now();
   $('#home').hidden = true;
@@ -265,7 +329,6 @@ async function openChapter(ch, at = 0, listening = false) {
   stopJob();
   settle(new DOMException('', 'AbortError'));
   clearTimeout(saveTimer);
-  seen?.disconnect();
   const mine = token, id = book.id, images = new Map();
   const saved = await db.get('tr', `${id}/${ch}`);
   for (const b of chapters[ch].blocks) if (b.t === 'img') images.set(b.x, await db.get('images', `${id}/${b.x}`));
@@ -276,6 +339,9 @@ async function openChapter(ch, at = 0, listening = false) {
   failed = new Set();
   wholeChapter = false;
   blocks = chapters[ch].blocks;
+  pages = paginate(blocks);
+  heard = -1;
+  at = Math.min(at, Math.max(0, blocks.length - 1));
   book.pos = { ch, i: at, part: 0 };
   nodes = blocks.map((b, i) => {
     const n = el('div', { className: 'b ' + b.t });
@@ -292,29 +358,12 @@ async function openChapter(ch, at = 0, listening = false) {
   drawTitle();
   notice();
 
-  const go = (to, label) => el('button', { className: to > ch ? 'main' : '', textContent: label, onclick: () => openChapter(to) });
-  $('#turn').replaceChildren(...[
-    ch > 0 && go(ch - 1, 'Oldingi bob'),
-    ch < chapters.length - 1 ? go(ch + 1, 'Keyingi bob') : el('p', { textContent: 'Kitob tugadi.' }),
-  ].filter(Boolean));
-
   // Rasmlar balandligi ma'lum bo'lgach saqlangan joyga o'tiladi
-  if (at) await Promise.all([...$$('#text img')].map(m => m.decode().catch(() => {})));
+  const p = pages[pageOf(at)];
+  nodes.forEach((n, i) => { n.hidden = i < p.from || i >= p.to; });
+  if (at > p.from) await Promise.all([...$$('#text img')].map(m => m.decode().catch(() => {})));
   if (mine !== token) return;
-  scrollTo({ top: at && nodes[at] ? nodes[at].getBoundingClientRect().top + scrollY - TOP - 12 : 0, behavior: 'instant' });
-  savePlace();
-
-  // Ko'rinib turgan joy va undan keyingi ikki ekran tarjimaga navbatga qo'yiladi
-  seen = new IntersectionObserver(es => {
-    for (const e of es) {
-      const i = +e.target.dataset.i;
-      if (blocks[i].t === 'img' || tr[i] || failed.has(i)) continue;
-      if (e.isIntersecting) wanted.add(i);
-      else if (!wholeChapter && !need.has(i)) wanted.delete(i);
-    }
-    pump();
-  }, { rootMargin: '0px 0px 200% 0px' });
-  nodes.forEach(n => seen.observe(n));
+  showPage(pageOf(at), at);
 }
 
 function paint(n, i) {
@@ -365,7 +414,7 @@ async function translateBatch(list, b, signal, mine) {
   const start = Math.max(0, list.findIndex(i => i >= here));
   // Kunlik limit so'rovlar soniga qarab: parcha keyingi xatboshilar bilan to'ldiriladi.
   // Ekranda turgan matn kutilayotgan bo'lsa, tez chiqishi uchun kichikroq olinadi
-  const first = list[start], urgent = need.has(first) || nodes[first].getBoundingClientRect().top < innerHeight;
+  const first = list[start], urgent = need.has(first) || (!nodes[first].hidden && nodes[first].getBoundingClientRect().top < innerHeight);
   const limit = urgent ? 3000 : 9000;
   const batch = [];
   let size = 0;
@@ -419,7 +468,7 @@ addEventListener('online', () => { if (!$('#notice').hidden) restart(); });
 function savePlace() {
   if (!book || !nodes.length) return;
   const i = firstVisible();
-  const end = scrollY + innerHeight >= root.scrollHeight - 80;
+  const end = page === pages.length - 1 && scrollY + innerHeight >= root.scrollHeight - 80;
   book.pos = { ch: book.pos.ch, i, part: end ? 1 : i / nodes.length };
   $('#progress').style.width = percent(book) + '%';
   return db.put('books', book.id, book);
@@ -445,11 +494,14 @@ const player = createPlayer({
   // O'qilayotgan xatboshi belgilanadi; foydalanuvchi boshqa joyga surgan bo'lsa, sahifa qaytarilmaydi
   mark(i) {
     const old = $('.b.now');
-    const seenNow = n => { const r = n.getBoundingClientRect(); return r.bottom > TOP && r.top < innerHeight; };
+    const seenNow = n => { if (n.hidden) return false; const r = n.getBoundingClientRect(); return r.bottom > TOP && r.top < innerHeight; };
     const follow = document.hidden || !old || seenNow(old);
     old?.classList.remove('now');
-    if (i < 0 || !nodes[i]) return;
+    heard = nodes[i] ? i : -1;
+    if (!book) return;
+    if (heard < 0) { drawPage(); return; }
     nodes[i].classList.add('now');
+    if (nodes[i].hidden && follow) showPage(pageOf(i)); else drawPage();
     const r = nodes[i].getBoundingClientRect();
     if (follow && (r.top < TOP || r.bottom > innerHeight - (root.classList.contains('styled') ? 225 : 170))) nodes[i].scrollIntoView({ block: 'start', behavior: 'instant' });
     if (document.hidden) savePlace(); // ekran o'chiq bo'lsa scroll hodisasi kelmaydi
@@ -465,6 +517,27 @@ $('#text').onclick = e => {
   if (player.open && blocks[i].t !== 'img') return player.start(i);
   if (failed.delete(i)) { paint(n, i); wanted.add(i); pump(); } else if (tr[i]) n.classList.toggle('peek');
 };
+
+// Chapga surish - keyingi bet, o'ngga - oldingi. Chetdan boshlangani Safari'ning "orqaga"siga qoladi
+let swipe = null;
+$('#reader').addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  swipe = e.touches.length === 1 && t.clientX > 30 && t.clientX < innerWidth - 30 && !e.target.closest('#player, .modes, .bar') ? t : null;
+}, { passive: true });
+$('#reader').addEventListener('touchend', e => {
+  if (!swipe || e.touches.length || String(getSelection())) return;
+  const x = e.changedTouches[0].clientX - swipe.clientX, y = e.changedTouches[0].clientY - swipe.clientY;
+  swipe = null;
+  if (Math.abs(x) > 60 && Math.abs(x) > 2 * Math.abs(y)) {
+    const step = x < 0 ? 1 : -1;
+    if (pages[page + step] || !player.open) turn(step); // bob almashsa eshitish to'xtaydi: bexosdan surilganda almashmasin
+  }
+}, { passive: true });
+addEventListener('keydown', e => {
+  if (!book || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input, select, textarea, dialog')) return;
+  if (e.key === 'ArrowRight') turn(1);
+  if (e.key === 'ArrowLeft') turn(-1);
+});
 
 /* ---------- Til, ko'rinish, mundarija ---------- */
 
@@ -498,13 +571,23 @@ $$('[data-theme-set]').forEach(b => { b.onclick = () => setTheme(b.dataset.theme
 $('#open-look').onclick = () => $('#look').showModal();
 $('#open-toc').onclick = () => {
   $('#toc-list').replaceChildren(...book.titles.map((_, i) => {
-    const b = el('button', { textContent: titleOf(i), onclick: () => { $('#toc').close(); openChapter(i); } });
+    const b = el('button', { onclick: () => { $('#toc').close(); openChapter(i); } },
+      el('span', { textContent: titleOf(i) }), el('span', { className: 'num', textContent: before(i) + 1 }));
     if (i === book.pos.ch) b.setAttribute('aria-current', 'true');
     return el('li', {}, b);
   }));
   drawAhead();
+  $('#goto-n').max = before(counts.length);
+  $('#goto-n').value = before(book.pos.ch) + page + 1;
   $('#toc').showModal();
   $('#toc-list [aria-current]')?.scrollIntoView({ block: 'center' });
+};
+
+$('#goto').onsubmit = e => {
+  e.preventDefault();
+  const n = +$('#goto-n').value;
+  $('#toc').close();
+  if (n) goTo(n);
 };
 
 function drawAhead() {

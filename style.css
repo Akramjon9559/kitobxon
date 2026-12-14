@@ -86,7 +86,9 @@ h1 { font-size: 28px; font-weight: 700; letter-spacing: -.02em; margin-right: au
 #player .main svg { width: 24px; fill: none; stroke: var(--on-cobalt); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 #p-status { flex-basis: 100%; text-align: center; font-size: 14px; color: var(--soft); padding: 2px 8px; max-width: 320px; }
 #p-status:empty { display: none; }
+#player #p-style { flex: 1 0 100%; width: 100%; text-align: center; text-align-last: center; border-top: 1px solid var(--line); border-radius: 0; }
 .listening #turn { padding-bottom: 150px; }
+.styled #turn { padding-bottom: 200px; }
 .b { scroll-margin-top: 90px; }
 .b.now { border-radius: 4px; background: color-mix(in srgb, var(--feruza) 17%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--feruza) 17%, transparent); }
 
@@ -102,8 +104,10 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
 .sheet label { display: block; font-weight: 600; margin: 14px 0 6px; }
 .sheet input, .sheet select { width: 100%; height: 46px; padding: 0 12px; border: 1px solid var(--soft); border-radius: 8px; background: var(--bg); }
 .hint { font-size: 14px; color: var(--soft); margin: 8px 0 16px; }
-#azure-form { border-top: 1px solid var(--line); }
-#key-result, #azure-result { min-height: 24px; margin: 12px 0; font-size: 15px; }
+#azure-form, #offline { border-top: 1px solid var(--line); }
+#key-result, #azure-result, #off-result { min-height: 24px; margin: 12px 0; font-size: 15px; }
+.pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.sheet progress { width: 100%; height: 10px; accent-color: var(--cobalt); }
 .ahead { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .ahead p { font-size: 15px; color: var(--soft); margin-bottom: 8px; }
 #toc-list { list-style: none; }
@@ -125,6 +129,8 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
   .modes button { min-height: 46px; }
   .listening .modes { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .listening #turn { padding-bottom: calc(190px + env(safe-area-inset-bottom)); }
+  .styled .modes { bottom: calc(144px + env(safe-area-inset-bottom)); }
+  .styled #turn { padding-bottom: calc(240px + env(safe-area-inset-bottom)); }
   .bar { gap: 2px; padding-left: 6px; padding-right: 6px; }
   #turn { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
@@ -135,4 +141,5 @@ dialog::backdrop { background: rgb(8 20 42 / .55); }
   #player { padding: 6px; gap: 2px; }
   #player button, #player select { padding: 0 3px; }
   #player select { width: min(104px, calc(100vw - 280px)); text-overflow: ellipsis; }
+  .styled #p-voice { width: min(128px, calc(100vw - 280px)); }
 }

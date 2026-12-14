@@ -4,7 +4,7 @@ import { call, settings, TrError } from './translate.js';
 // Birinchisining kunlik limiti tugasa, ikkinchisiga o'tiladi
 const MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
 const RATE = 24000, PART = 2600;
-const LIMIT = () => new TrError('voice', 'Gemini ovoz limiti bugunga tugadi. Sozlamalarda Azure kalitini kiritsangiz yoki kompyuterda Microsoft Edge’da ochsangiz, Madina va Sardor ovozlari chiqadi.');
+const LIMIT = () => new TrError('voice', 'Gemini ovoz limiti bugunga tugadi. Ovozlar ro‘yxatidan Offline AI’ni tanlang: u limitsiz ishlaydi.');
 const spent = new Map(); // model -> limiti tugagan vaqt
 
 /* ---------- Saqlash: alohida baza, kitoblar bazasiga tegmaydi ---------- */
@@ -26,6 +26,12 @@ function store(mode, fn) {
 export const getAudio = key => store('readonly', s => s.get(key));
 export const putAudio = (key, v) => store('readwrite', s => s.put(v, key));
 export const removeAudio = id => store('readwrite', s => s.delete(IDBKeyRange.bound(id + '/', id + '/￿')));
+
+// Offline AI yasagan ovozlar (kaliti: kitob/bob/gap-...)
+export const removeOfflineAudio = async () => {
+  const keys = (await store('readonly', s => s.getAllKeys())).filter(k => k.includes('/gap-'));
+  if (keys.length) await store('readwrite', s => { for (const k of keys) s.delete(k); return {}; });
+};
 
 /* ---------- Azure: Madina va Sardor ---------- */
 

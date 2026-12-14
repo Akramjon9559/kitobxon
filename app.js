@@ -3,7 +3,8 @@ import * as db from './db.js';
 import { parseFile } from './books.js';
 import { settings, translate, listModels, forgetSpent, TrError } from './translate.js';
 import { createPlayer } from './player.js';
-import { removeAudio, azure, checkAzure } from './tts.js';
+import { removeAudio, removeOfflineAudio, azure, checkAzure } from './tts.js';
+import { offline, check, install, uninstall, SIZE } from './gapiring.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
@@ -450,7 +451,7 @@ const player = createPlayer({
     if (i < 0 || !nodes[i]) return;
     nodes[i].classList.add('now');
     const r = nodes[i].getBoundingClientRect();
-    if (follow && (r.top < TOP || r.bottom > innerHeight - 170)) nodes[i].scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (follow && (r.top < TOP || r.bottom > innerHeight - (root.classList.contains('styled') ? 225 : 170))) nodes[i].scrollIntoView({ block: 'start', behavior: 'instant' });
     if (document.hidden) savePlace(); // ekran o'chiq bo'lsa scroll hodisasi kelmaydi
   },
 });
@@ -538,6 +539,7 @@ function openSettings() {
   $('#azure-result').textContent = '';
   fillModels(JSON.parse(localStorage.getItem('gemini-models') || '[]'));
   $('#settings').showModal();
+  check().then(() => drawOffline());
 }
 $('#open-settings').onclick = openSettings;
 
@@ -577,6 +579,44 @@ $('#azure-form').onsubmit = async e => {
   } catch (err) {
     out.textContent = err.kind === 'key' ? 'Microsoft bu kalitni qabul qilmadi. Kalit va hududni tekshiring.' : err.message;
   }
+};
+
+/* ---------- Offline AI modeli ---------- */
+
+let fetching = false;
+function drawOffline(text) {
+  const has = offline.installed, pace = offline.pace;
+  $('#off-get').textContent = has ? 'Modelni qayta yuklash' : `Modelni yuklash (${SIZE})`;
+  $('#off-get').disabled = $('#off-clear').disabled = fetching;
+  $('#off-clear').hidden = !has;
+  $('#off-bar').hidden = !fetching;
+  if (fetching && !text) return;
+  $('#off-result').textContent = text || (has
+    ? `Model tayyor, internetsiz ishlaydi.${pace ? ` Bu qurilmada ovoz eshitishdan ${pace.toLocaleString('uz', { maximumFractionDigits: 1 })} baravar ${pace < 1 ? 'sekinroq yasaladi (1 dan kichik), uzilishlar bo‘lishi mumkin' : 'tez yasaladi'}.` : ''}`
+    : 'Model hali yuklanmagan.');
+}
+$('#off-get').onclick = async () => {
+  if (offline.installed && !confirm(`Model o‘chirilib, internetdan qayta yuklanadi (${SIZE}).`)) return;
+  fetching = true;
+  $('#off-bar').value = 0;
+  drawOffline('Model yuklanmoqda…');
+  let text;
+  try {
+    if (offline.installed) await uninstall();
+    await install(p => { $('#off-bar').value = p; $('#off-result').textContent = `Model yuklanmoqda… ${Math.floor(p * 100)}%`; });
+    text = offline.note;
+  } catch (e) { console.warn(e); text = e.message; }
+  fetching = false;
+  drawOffline(text);
+};
+$('#off-clear').onclick = async () => {
+  if (!confirm('Offline AI modeli va u yasagan ovozlar shu qurilmadan o‘chiriladi. Kitoblar va tarjimalar qoladi.')) return;
+  try {
+    player.stop();
+    await uninstall();
+    await removeOfflineAudio();
+    drawOffline('Xotira tozalandi.');
+  } catch (e) { console.warn(e); drawOffline('Xotira tozalanmadi. Qayta urinib ko‘ring.'); }
 };
 
 /* ---------- Umumiy ---------- */

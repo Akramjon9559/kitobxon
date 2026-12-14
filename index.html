@@ -43,8 +43,9 @@
     <button id="p-play" class="main"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button>
     <button id="p-fwd" aria-label="15 soniya oldinga">+15</button>
     <button id="p-speed" aria-label="Tezlik"></button>
-    <select id="p-voice" aria-label="Ovoz"><option value="Sulafat">Ayol (Gemini)</option><option value="Charon">Erkak (Gemini)</option></select>
+    <select id="p-voice" aria-label="Ovoz"><option value="Sulafat">Ayol (Gemini)</option><option value="Charon">Erkak (Gemini)</option><optgroup label="Offline AI"><option value="gap-m1">Erkak ovozi</option><option value="gap-f1">Ayol ovozi</option></optgroup></select>
     <button id="p-close" class="icon" aria-label="Eshitishni yopish"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <select id="p-style" aria-label="O‘qish uslubi" hidden></select>
   </section>
 </main>
 
@@ -79,7 +80,15 @@
   <input id="azure-region" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="germanywestcentral">
   <p id="azure-result" role="status"></p>
   <button>Ovozni ulash</button>
-</form></dialog>
+</form>
+<section class="sheet" id="offline">
+  <h2>Offline AI</h2>
+  <p class="hint">O‘zbekcha ovoz shu qurilmaning o‘zida yasaladi: kalit, internet va limit kerak emas, matn hech qayerga yuborilmaydi. Tarjima uchun esa internet kerak. Eshitish paytida ovozlar ro‘yxatidan tanlanadi.</p>
+  <progress id="off-bar" max="1" value="0" aria-label="Model yuklanishi" hidden></progress>
+  <p id="off-result" role="status"></p>
+  <div class="pair"><button id="off-get">Modelni yuklash</button><button id="off-clear" class="danger">Xotirani tozalash</button></div>
+  <p class="hint">Ovoz: Gapiring by <a href="https://gapi.uz" target="_blank" rel="noopener">Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts" target="_blank" rel="noopener">Kyutai Pocket TTS</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+</section></dialog>
 
 <dialog id="bookmenu"><div class="sheet">
   <header><h2 id="bm-title"></h2><button class="quiet" data-close>Yopish</button></header>

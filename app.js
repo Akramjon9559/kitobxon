@@ -1,6 +1,6 @@
 /* global JSZip */
 import * as db from './db.js';
-import { parseFile } from './books.js';
+import { parseFile, sentences } from './books.js';
 import { settings, translate, listModels, forgetSpent, TrError } from './translate.js';
 import { createPlayer } from './player.js';
 import { removeAudio, removeOfflineAudio, azure, checkAzure } from './tts.js';
@@ -109,14 +109,56 @@ async function addFiles(files) {
 
 async function importBook(file) {
   const b = await parseFile(file);
-  const id = newId();
-  await db.saveBook({
+  const old = b.pages && await findOld(b);
+  const id = old ? old.card.id : newId();
+  if (old) await removeAudio(id).catch(() => {}); // xatboshilar raqami o'zgaradi
+  const card = {
     id, title: b.title, author: b.author, cover: b.cover, opened: Date.now(),
     pos: { ch: 0, i: 0, part: 0 },
     titles: b.chapters.map(c => c.title),
     sizes: b.chapters.map(c => c.blocks.reduce((s, x) => s + (x.t === 'img' ? 0 : x.x.length), 0)),
-  }, b.chapters, b.images);
+    pages: b.pages,
+  };
+  if (old) {
+    card.pos = old.pos;
+    if (old.card.titles.join('\n') === card.titles.join('\n')) card.titlesUz = old.card.titlesUz;
+  }
+  await db.saveBook(card, b.chapters, b.images, old ? old.tr : []);
   return id;
+}
+
+// Shu PDF avval betlarsiz qo'shilgan bo'lsa, yangi nusxa emas, o'sha kitob yangilanadi: tarjimalar va joy ko'chadi
+async function findOld(b) {
+  for (const card of (await db.all('books')).filter(c => !c.pages && c.title === b.title && c.titles.length === b.chapters.length)) {
+    const chs = await db.get('content', card.id), trs = new Map(await db.entries('tr', card.id));
+    const pos = { ...card.pos }, out = [];
+    let same = 0, all = 0;
+    chs.forEach((c, ch) => {
+      const fresh = b.chapters[ch].blocks, was = trs.get(String(ch)) || {}, now = {};
+      let j = 0;
+      c.blocks.forEach((o, i) => {
+        all++;
+        // Eski xatboshi yangisida bir yoki bir necha ketma-ket parcha bo'lib turadi
+        let k = fresh.findIndex((f, n) => n >= j && n < j + 40 && (o.x === f.x || o.x.startsWith(f.x + ' '))), joined = '';
+        if (k < 0) return;
+        const from = k;
+        while (k < fresh.length && joined.length < o.x.length) joined += (joined && ' ') + fresh[k++].x;
+        if (joined !== o.x) return;
+        same++;
+        j = k;
+        if (ch === card.pos.ch && i === card.pos.i) pos.i = from;
+        if (!was[i]) return;
+        if (k - from === 1) { now[from] = was[i]; return; }
+        // Bo'lingan xatboshi: gaplar soni teng bo'lsa, tarjima ham shu joyidan bo'linadi
+        const uz = sentences(was[i].replace(/\s+/g, ' ').trim()), counts = fresh.slice(from, k).map(f => sentences(f.x).length);
+        if (uz.length !== counts.reduce((s, n) => s + n, 0)) return;
+        counts.forEach((n, m) => { now[from + m] = uz.splice(0, n).join(' '); });
+      });
+      if (trs.has(String(ch))) out.push([String(ch), now]);
+    });
+    if (same > all * .8) return { card, pos, tr: out };
+  }
+  return null;
 }
 
 let menuBook;
@@ -195,14 +237,14 @@ const firstVisible = () => {
 
 /* ---------- Betlar ---------- */
 
-// Bet inglizcha matn uzunligidan hisoblanadi: harf o'lchami yoki tarjima o'zgarsa ham raqami o'zgarmaydi
+// PDF'da asl betlar. Qolganida bet inglizcha matn uzunligidan hisoblanadi: harf o'lchami yoki tarjima o'zgarsa ham raqami o'zgarmaydi
 const PAGE = 1200;
 function paginate(list) {
   const out = [];
   let size = 0;
   list.forEach((b, i) => {
     const n = b.t === 'img' ? 500 : b.x.length;
-    const full = size >= PAGE || (size > PAGE * .4 && size + n > PAGE * 1.25) || (b.t === 'h' && size > PAGE * .6);
+    const full = b.p ? b.p !== list[i - 1]?.p : size >= PAGE || (size > PAGE * .4 && size + n > PAGE * 1.25) || (b.t === 'h' && size > PAGE * .6);
     if (!out.length || full) { out.push({ from: i, to: i }); size = 0; }
     out.at(-1).to = i + 1;
     size += n;
@@ -212,6 +254,9 @@ function paginate(list) {
 // counts - har bir bobdagi betlar soni; heard - eshitilayotgan xatboshi
 let pages = [], page = 0, counts = [], heard = -1;
 const before = ch => counts.slice(0, ch).reduce((s, n) => s + n, 0);
+const total = () => book.pages || before(counts.length);
+// Bobdagi p-betning kitob bo'yicha raqami
+const numOf = (ch, p = 0, list = ch === book.pos.ch ? pages : paginate(chapters[ch].blocks)) => chapters[ch].blocks[list[p].from]?.p || before(ch) + p + 1;
 const pageOf = i => Math.max(0, pages.findIndex(p => i < p.to));
 
 function showPage(p, at = pages[p].from) {
@@ -229,17 +274,17 @@ function showPage(p, at = pages[p].from) {
 }
 
 function drawPage() {
-  const ch = book.pos.ch, n = before(ch) + page + 1, all = before(counts.length);
+  const ch = book.pos.ch, n = numOf(ch, page), all = total();
   const far = heard >= 0 && pageOf(heard) !== page;
-  $('#page').textContent = `${n}-bet, jami ${all}` + (far ? `. Eshitilmoqda: ${before(ch) + pageOf(heard) + 1}-bet` : '');
+  $('#page').textContent = `${n}-bet, jami ${all}` + (far ? `. Eshitilmoqda: ${numOf(ch, pageOf(heard))}-bet` : '');
   const now = [book.id, n, all, far].join();
   if ($('#turn').dataset.now === now) return; // bosilayotgan tugma almashib ketmasin
   $('#turn').dataset.now = now;
   const go = (step, label, main) => el('button', { className: main ? 'main' : '', textContent: label, onclick: () => turn(step) });
   $('#turn').replaceChildren(...[
     far && el('button', { className: 'back', textContent: 'Eshitilayotgan betga qaytish', onclick: () => showPage(pageOf(heard), heard) }),
-    n > 1 && go(-1, 'Oldingi bet'),
-    n < all ? go(1, 'Keyingi bet', true) : el('p', { textContent: 'Kitob tugadi.' }),
+    (page > 0 || ch > 0) && go(-1, 'Oldingi bet'),
+    page < pages.length - 1 || ch < chapters.length - 1 ? go(1, 'Keyingi bet', true) : el('p', { textContent: 'Kitob tugadi.' }),
   ].filter(Boolean));
 }
 
@@ -249,12 +294,14 @@ function turn(step) {
   else if (chapters[ch + step]) openChapter(ch + step, step < 0 ? paginate(chapters[ch - 1].blocks).at(-1).from : 0);
 }
 
-function goTo(n) { // kitob bo'yicha bet raqami
-  let ch = 0;
-  n = Math.min(before(counts.length), Math.max(1, n)) - 1;
-  while (n >= counts[ch]) n -= counts[ch++];
-  if (ch === book.pos.ch) showPage(n);
-  else openChapter(ch, paginate(chapters[ch].blocks)[n].from);
+function goTo(n) { // kitob bo'yicha bet raqami. PDF'da matnsiz bet so'ralsa, undan keyingisi ochiladi
+  let ch = chapters.length - 1;
+  while (ch > 0 && numOf(ch) > n) ch--;
+  const list = paginate(chapters[ch].blocks);
+  let p = list.findIndex((_, i) => numOf(ch, i, list) >= n);
+  if (p < 0 && chapters[ch + 1]) { ch++; p = 0; } else if (p < 0) p = list.length - 1;
+  if (ch === book.pos.ch) showPage(p);
+  else openChapter(ch, p && list[p].from);
 }
 
 // O'zgarishdan keyin ham ko'z tikilgan qator joyida qoladi
@@ -572,13 +619,13 @@ $('#open-look').onclick = () => $('#look').showModal();
 $('#open-toc').onclick = () => {
   $('#toc-list').replaceChildren(...book.titles.map((_, i) => {
     const b = el('button', { onclick: () => { $('#toc').close(); openChapter(i); } },
-      el('span', { textContent: titleOf(i) }), el('span', { className: 'num', textContent: before(i) + 1 }));
+      el('span', { textContent: titleOf(i) }), el('span', { className: 'num', textContent: numOf(i) }));
     if (i === book.pos.ch) b.setAttribute('aria-current', 'true');
     return el('li', {}, b);
   }));
   drawAhead();
-  $('#goto-n').max = before(counts.length);
-  $('#goto-n').value = before(book.pos.ch) + page + 1;
+  $('#goto-n').max = total();
+  $('#goto-n').value = numOf(book.pos.ch, page);
   $('#toc').showModal();
   $('#toc-list [aria-current]')?.scrollIntoView({ block: 'center' });
 };

@@ -1,5 +1,6 @@
 // Har xil fayllarni bitta ko'rinishga keltiradi:
-// { title, author, cover, chapters: [{ title, blocks: [{ t:'p'|'h'|'li'|'img', x }] }], images: Map }
+// { title, author, cover, chapters: [{ title, blocks: [{ t:'p'|'h'|'li'|'img', x, p }] }], images: Map, pages }
+// p va pages faqat PDF'da: xatboshi turgan bet va betlar soni
 /* global JSZip */
 
 const clean = s => s.replace(/­/g, '').replace(/\s+/g, ' ').trim();
@@ -194,7 +195,7 @@ async function parsePdf(file) {
   } else if (marks[0].at > 0) marks.unshift({ at: 0, title: 'Boshlanishi' });
 
   const chapters = marks
-    .map((m, i) => ({ title: m.title, blocks: toParagraphs(pages.slice(m.at, marks[i + 1]?.at ?? pages.length)) }))
+    .map((m, i) => ({ title: m.title, blocks: toParagraphs(pages.slice(m.at, marks[i + 1]?.at ?? pages.length), m.at + 1) }))
     .filter(c => c.blocks.length);
 
   const info = (await pdf.getMetadata().catch(() => null))?.info || {};
@@ -203,7 +204,7 @@ async function parsePdf(file) {
   const title = clean(info.Title || '');
   return {
     title: title && !/^(untitled|microsoft word|about:blank)|\.(docx?|indd|html?)$/i.test(title) ? title : nameOf(file),
-    author: clean(info.Author || ''), cover, chapters, images: new Map(),
+    author: clean(info.Author || ''), cover, chapters, images: new Map(), pages: pages.length,
   };
 }
 
@@ -251,7 +252,30 @@ function stripRunning(pages) {
 
 const median = a => a.sort((x, y) => x - y)[a.length >> 1] || 0;
 
-function toParagraphs(pages) {
+// Gaplarga ajratadi; "Mr. Smith" va "J. Smith" o'rtasidan bo'linmaydi. Bo'sh joy bilan qo'shilsa, asl matn chiqadi
+export function sentences(text) {
+  const out = [];
+  for (const s of text.split(/(?<=[.!?…]["”’'»)\]]*) (?=["“‘'«(\[—–-]*\s?[\p{Lu}\d])/u)) {
+    if (out.length && /(?:^|[\s("“])(?:\p{Lu}|Mr|Mrs|Ms|Dr|St|Prof|Sr|Jr|vs|No|Vol)\.$/u.test(out.at(-1))) out[out.length - 1] += ' ' + s;
+    else out.push(s);
+  }
+  return out;
+}
+
+// Bir necha betga cho'zilgan xatboshi bet chegarasida bo'linadi. Chegaradagi gap o'zi boshlangan betda to'liq qoladi
+function splitByPage({ t, x, p, starts }) {
+  if (t === 'h' || !starts.length) return [{ t, x, p }];
+  const out = [];
+  let at = 0;
+  for (const s of sentences(x)) {
+    const page = starts.findLast(b => b.at <= at)?.p || p;
+    if (out.at(-1)?.p === page) out.at(-1).x += ' ' + s; else out.push({ t, x: s, p: page });
+    at += s.length + 1;
+  }
+  return out;
+}
+
+function toParagraphs(pages, first) {
   const all = pages.flat();
   const size = median(all.map(l => l.h));
   const gaps = [];
@@ -260,7 +284,7 @@ function toParagraphs(pages) {
 
   const out = [];
   let cur = null, prev = null;
-  for (const p of pages) {
+  for (const [n, p] of pages.entries()) {
     const left = median(p.map(l => l.left)), right = median(p.map(l => l.right));
     p.forEach((l, i) => {
       const heading = l.h > size * 1.18 && l.x.length < 140;
@@ -271,13 +295,16 @@ function toParagraphs(pages) {
         fresh = g > gap * 1.45 && !(heading && g < l.h * 1.9);
         if (!heading) fresh ||= (l.left - left > size * 0.8 && l.left - prev.left > size * 0.8) || (ended && prev.right < right - size * 4);
       } else if (!fresh) fresh = ended && (l.left - left > size * 0.8 || prev.short);
-      if (fresh) out.push(cur = { t: heading ? 'h' : 'p', x: l.x });
-      else if (/[a-z]-$/.test(cur.x) && /^[a-z]/.test(l.x)) cur.x = cur.x.slice(0, -1) + l.x;
-      else cur.x += ' ' + l.x;
+      if (fresh) out.push(cur = { t: heading ? 'h' : 'p', x: l.x, p: first + n, starts: [] });
+      else {
+        cur.x = /[a-z]-$/.test(cur.x) && /^[a-z]/.test(l.x) ? cur.x.slice(0, -1) : cur.x + ' ';
+        if (i === 0) cur.starts.push({ at: cur.x.length, p: first + n });
+        cur.x += l.x;
+      }
       prev = { ...l, short: l.right < right - size * 4 };
     });
   }
-  return out.filter(b => clean(b.x));
+  return out.filter(b => clean(b.x)).flatMap(splitByPage);
 }
 
 /* ---------- TXT ---------- */

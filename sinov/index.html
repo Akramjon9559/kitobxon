@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Offline AI sinovi</title>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<style>
+main { max-width: 640px; margin: auto; padding: max(20px, env(safe-area-inset-top)) 20px 60px; }
+h1 { margin-bottom: 8px; }
+h2 { font-size: 20px; margin: 32px 0 8px; }
+p { margin: 8px 0; }
+.soft { color: var(--soft); font-size: 15px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.row label { flex: 1 1 140px; font-size: 14px; color: var(--soft); }
+select { display: block; width: 100%; height: 44px; margin-top: 4px; padding: 0 10px; font-size: 16px; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+textarea { width: 100%; height: 220px; padding: 12px; font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+progress { width: 100%; height: 10px; accent-color: var(--cobalt); }
+#state { min-height: 1.5em; font-weight: 600; }
+#report { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); user-select: text; -webkit-user-select: text; }
+</style>
+<script>document.documentElement.dataset.theme = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'tun' : 'kun');</script>
+</head>
+<body>
+<main>
+  <h1>Offline AI sinovi</h1>
+  <p class="soft">Gapiring ovozi shu telefonda ishlay olishini tekshiradi. Kitoblaringizga tegmaydi, matn va ovoz qurilmadan chiqmaydi.</p>
+
+  <h2>1. Model</h2>
+  <p class="soft">118 MB, bir marta yuklanadi. Wi-Fi’da yuklang.</p>
+  <div class="row"><label>Protsessor oqimlari<select id="threads"><option value="1">1 oqim</option><option value="2">2 oqim (tezroq, sahifa qayta ochiladi)</option></select></label></div>
+  <progress id="bar" max="1" value="0" aria-label="Yuklanish" hidden></progress>
+  <p id="state" role="status"></p>
+  <div class="row"><button id="load" class="main">Modelni yuklash</button><button id="clear">Xotirani tozalash</button></div>
+
+  <h2>2. Tezlik sinovi</h2>
+  <p class="soft">Beshta parchani ovozsiz tayyorlab, vaqtini o‘lchaydi. Ekranni o‘chirmang.</p>
+  <div class="row"><button id="bench" disabled>Tezlikni o‘lchash</button></div>
+
+  <h2>3. Eshitish</h2>
+  <div class="row">
+    <label>Ovoz<select id="voice"><option value="m1">Erkak ovozi</option><option value="f1">Ayol ovozi</option></select></label>
+    <label>Uslub<select id="manner"><option value="book">Kitob rejimi</option><option value="tale">Ertak rejimi</option><option value="article">Maqola rejimi</option></select></label>
+  </div>
+  <textarea id="text" aria-label="Matn" spellcheck="false"></textarea>
+  <p class="soft">«Darhol» ovozni tayyor bo‘lgan zahoti beradi. «Navbat bilan» har parchani fayl qilib o‘ynaydi: ekran qulfini shu tugma bilan sinang.</p>
+  <div class="row">
+    <button id="live" class="main" disabled>Darhol</button><button id="files" class="main" disabled>Navbat bilan</button>
+    <button id="pause" disabled>Pauza</button><button id="stop" disabled>To‘xtatish</button>
+  </div>
+
+  <h2>4. Natija</h2>
+  <p class="soft">Nusxalab, Claude’ga yuboring. Ichida matningiz yo‘q.</p>
+  <div class="row"><button id="copy">Natijani nusxalash</button></div>
+  <div id="report"></div>
+
+  <p class="soft" style="margin-top:32px">Gapiring by <a href="https://gapi.uz">Gapi</a>, an adaptation of <a href="https://huggingface.co/kyutai/pocket-tts">Kyutai Pocket TTS</a>. Model: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, kod: MIT.</p>
+</main>
+<script type="module" src="sinov.js"></script>
+</body>
+</html>

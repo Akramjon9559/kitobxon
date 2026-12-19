@@ -223,12 +223,15 @@ function toLines(items) {
   for (const it of items) {
     if (!it.str) continue;
     const x = it.transform[4], y = it.transform[5], h = Math.hypot(it.transform[2], it.transform[3]) || it.height || 10;
-    if (cur && Math.abs(y - cur.y) < Math.max(h, cur.h) * 0.5 && x >= cur.right - h) {
+    const same = cur && Math.abs(y - cur.y) < Math.max(h, cur.h) * 0.5;
+    // Bo'sh joyning kengligiga ishonilmaydi: ayrim PDF'larda u bir necha harfcha keng yozilgan, keyingi so'z esa yangi qatorga o'xshab qolardi
+    if (!it.str.trim()) { if (same && !/\s$/.test(cur.x)) cur.x += ' '; continue; }
+    if (same && x >= cur.right - h) {
       if (x - cur.right > h * 0.18 && !/\s$/.test(cur.x) && !/^\s/.test(it.str)) cur.x += ' ';
       cur.x += it.str;
       cur.right = x + it.width;
-      if (it.str.trim()) cur.h = Math.max(cur.h, h);
-    } else if (it.str.trim()) {
+      cur.h = Math.max(cur.h, h);
+    } else {
       cur = { x: it.str, left: x, right: x + it.width, y, h };
       lines.push(cur);
     }

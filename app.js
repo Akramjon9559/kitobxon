@@ -127,33 +127,43 @@ async function importBook(file) {
   return id;
 }
 
-// Shu PDF avval betlarsiz qo'shilgan bo'lsa, yangi nusxa emas, o'sha kitob yangilanadi: tarjimalar va joy ko'chadi
+// Shu PDF avval qo'shilgan bo'lsa, yangi nusxa emas, o'sha kitob yangilanadi: tarjimalar va joy ko'chadi.
+// Matn ajratish yaxshilangani uchun eski xatboshi yangisida bir necha parcha bo'lishi yoki aksincha, bir necha eskisi bitta bo'lib qolishi mumkin
 async function findOld(b) {
-  for (const card of (await db.all('books')).filter(c => !c.pages && c.title === b.title && c.titles.length === b.chapters.length)) {
+  const flat = s => s.replace(/\s+/g, '');
+  for (const card of (await db.all('books')).filter(c => (!c.pages || c.pages === b.pages) && c.title === b.title && c.titles.length === b.chapters.length)) {
     const chs = await db.get('content', card.id), trs = new Map(await db.entries('tr', card.id));
     const pos = { ...card.pos }, out = [];
     let same = 0, all = 0;
     chs.forEach((c, ch) => {
-      const fresh = b.chapters[ch].blocks, was = trs.get(String(ch)) || {}, now = {};
-      let j = 0;
-      c.blocks.forEach((o, i) => {
-        all++;
-        // Eski xatboshi yangisida bir yoki bir necha ketma-ket parcha bo'lib turadi
-        let k = fresh.findIndex((f, n) => n >= j && n < j + 40 && (o.x === f.x || o.x.startsWith(f.x + ' '))), joined = '';
-        if (k < 0) return;
-        const from = k;
-        while (k < fresh.length && joined.length < o.x.length) joined += (joined && ' ') + fresh[k++].x;
-        if (joined !== o.x) return;
-        same++;
-        j = k;
-        if (ch === card.pos.ch && i === card.pos.i) pos.i = from;
-        if (!was[i]) return;
-        if (k - from === 1) { now[from] = was[i]; return; }
-        // Bo'lingan xatboshi: gaplar soni teng bo'lsa, tarjima ham shu joyidan bo'linadi
-        const uz = sentences(was[i].replace(/\s+/g, ' ').trim()), counts = fresh.slice(from, k).map(f => sentences(f.x).length);
-        if (uz.length !== counts.reduce((s, n) => s + n, 0)) return;
-        counts.forEach((n, m) => { now[from + m] = uz.splice(0, n).join(' '); });
-      });
+      const olds = c.blocks, fresh = b.chapters[ch].blocks, was = trs.get(String(ch)) || {}, now = {};
+      let i = 0, k = 0;
+      all += olds.length;
+      while (i < olds.length && k < fresh.length) {
+        const o = flat(olds[i].x), f = flat(fresh[k].x);
+        if (o === f) { // o'zgarmagan
+          if (was[i]) now[k] = was[i];
+          if (ch === card.pos.ch && i === card.pos.i) pos.i = k;
+          same++; i++; k++; continue;
+        }
+        let n = k, joined = '';
+        while (n < fresh.length && joined.length < o.length && o.startsWith(joined + flat(fresh[n].x))) joined += flat(fresh[n++].x);
+        if (joined === o) { // eskisi bet chegarasida bo'lindi: gaplar soni teng bo'lsa, tarjima ham shu joyidan bo'linadi
+          const uz = sentences((was[i] || '').replace(/\s+/g, ' ').trim()), counts = fresh.slice(k, n).map(x => sentences(x.x).length);
+          if (was[i] && uz.length === counts.reduce((a, c) => a + c, 0)) counts.forEach((c, m) => { now[k + m] = uz.splice(0, c).join(' '); });
+          if (ch === card.pos.ch && i === card.pos.i) pos.i = k;
+          same++; i++; k = n; continue;
+        }
+        let m = i; joined = '';
+        while (m < olds.length && joined.length < f.length && f.startsWith(joined + flat(olds[m].x))) joined += flat(olds[m++].x);
+        if (joined === f) { // bo'lak-bo'lak eskilari bitta xatboshi bo'ldi: u butunligicha qayta tarjima qilinadi
+          if (ch === card.pos.ch && card.pos.i >= i && card.pos.i < m) pos.i = k;
+          same += m - i; i = m; k++; continue;
+        }
+        // mos kelmadi: keyingi o'xshash joyni qidiramiz
+        const next = fresh.findIndex((x, q) => q > k && q < k + 60 && flat(x.x) === o);
+        if (next > 0) k = next; else i++;
+      }
       if (trs.has(String(ch))) out.push([String(ch), now]);
     });
     if (same > all * .8) return { card, pos, tr: out };
